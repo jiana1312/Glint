@@ -11,6 +11,6 @@ npm run mac:build
 open build/ScreenSage.app
 ```
 
-The first screen question triggers macOS Screen Recording permission. The app expects the existing local server at `http://127.0.0.1:3000`; keep `ANTHROPIC_API_KEY` on that server, never in the app bundle.
+On first launch, allow ScreenSage in **System Settings → Privacy & Security → Accessibility**, then relaunch it. The first voice question also requests Microphone and Speech Recognition access; the first screen question requests Screen Recording access.
 
-Use the menu-bar icon or press Control–Option–Return from any app. The prompt opens beside the current pointer.
+Hold Control–Option from any app while speaking, then release to capture the display under the pointer and submit the transcript. The menu-bar button remains available for typed questions. The app expects the local server at `http://127.0.0.1:3000`; keep `ANTHROPIC_API_KEY` on that server, never in the app bundle.

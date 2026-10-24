@@ -3,7 +3,7 @@
 ## Stack
 
 - **Web app:** Browser application in semantic HTML, tokenized CSS, and modern JavaScript for onboarding, settings, and the browser-compatible assistant flow.
-- **macOS app:** SwiftUI + AppKit menu-bar companion with one click-through overlay per display, ScreenCaptureKit capture, a global Control–Option–Return shortcut, and system speech synthesis.
+- **macOS app:** SwiftUI + AppKit menu-bar companion with one click-through overlay per display, ScreenCaptureKit capture, Control–Option push-to-talk through a listen-only event tap, Apple speech recognition, and system speech synthesis.
 - **Server:** Node.js + TypeScript using the built-in HTTP server — both clients share one validated JSON route, so a web framework is unnecessary.
 - **AI:** Official `@anthropic-ai/sdk`, Claude Opus 5.5 vision, low effort, server-side refusal fallback — API credentials never enter the browser.
 - **Validation:** Zod shared on the server for request and structured response validation.
@@ -21,9 +21,10 @@ There is one server and two clients (web and macOS), with no database, auth, wor
 4. The server validates size and media type, removes the data-URL prefix, and calls Claude through the official SDK.
 5. The server returns an original answer and optional normalized point `{ x, y, label }`.
 6. The browser renders the answer, optionally speaks it, and draws the point over the preview.
-7. The macOS companion polls the system pointer, renders a separate click-through buddy beside it, and captures only the display under the pointer after a submitted question.
-8. A normalized model point is converted from top-left image coordinates to AppKit global coordinates so the buddy can move to the visible target.
-9. Neither client writes image or audio payloads to disk. Browser conversation text and settings remain local until cleared.
+7. The macOS companion polls the system pointer and renders a separate click-through triangle beside it.
+8. Holding Control–Option records microphone input for local Apple speech recognition; release submits the transcript and captures only the display then under the pointer.
+9. A normalized model point is converted from top-left image coordinates to AppKit global coordinates so the buddy can move to the visible target.
+10. Neither client writes image or audio payloads to disk. Browser conversation text and settings remain local until cleared.
 
 ## Schema
 
@@ -80,7 +81,7 @@ The server sends no stack traces or secrets to the browser.
 - **Privacy:** no screenshot logging, analytics payloads, server persistence, or browser storage of frames.
 - **Rate limits/abuse:** public deployment needs per-IP/account limits before launch; local development does not.
 - **Multi-tenancy/GDPR deletion:** no hosted user data in this slice. Clearing local data is immediate; provider retention follows the account's Anthropic settings.
-- **Native permissions:** the macOS companion needs Screen Recording permission for questions, while cursor following itself remains click-through and does not control other applications.
+- **Native permissions:** the macOS companion needs Accessibility for the global modifier event tap, Microphone and Speech Recognition for push-to-talk, and Screen Recording for questions; the overlay remains click-through and does not control other applications.
 - **Distribution:** the development bundle is ad-hoc signed; public distribution still requires an Apple Developer identity, hardened runtime, notarization, and release signing.
 
 ## Build order
@@ -115,8 +116,9 @@ Screens: S03. Storage: LocalStateV1 preferences and bounded message history. Rou
 
 - Menu-bar app and click-through overlay on every display.
 - Buddy follows the system pointer and moves to model-provided visual guidance.
-- Control–Option–Return opens a typed prompt beside the pointer.
+- Hold Control–Option to record a question; release transcribes it and submits.
+- A menu-bar action opens a typed prompt as a fallback.
 - ScreenCaptureKit captures the display under the pointer only after submission.
 - Reuses `POST /api/ask`; credentials remain on the local server.
 
-Voice push-to-talk, native conversation history, release signing/notarization, accounts, quotas, billing, OAuth integrations, and durable jobs remain separate milestones.
+Native conversation history, release signing/notarization, accounts, quotas, billing, OAuth integrations, and durable jobs remain separate milestones.

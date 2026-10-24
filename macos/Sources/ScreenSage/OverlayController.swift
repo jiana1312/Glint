@@ -6,6 +6,7 @@ import SwiftUI
 final class OverlayModel: ObservableObject {
     enum Activity: Equatable {
         case idle
+        case listening
         case processing
         case speaking
         case failed
@@ -121,39 +122,41 @@ private struct BuddyView: View {
         if let target = model.target, target.displayID == displayID {
             global = target.location
         } else {
-            global = CGPoint(x: model.cursor.x + 34, y: model.cursor.y - 24)
+            global = CGPoint(x: model.cursor.x + 35, y: model.cursor.y - 25)
         }
         return CGPoint(
-            x: min(max(global.x - screenFrame.minX, 24), screenFrame.width - 24),
-            y: min(max(screenFrame.maxY - global.y, 24), screenFrame.height - 24)
+            x: min(max(global.x - screenFrame.minX, 12), screenFrame.width - 12),
+            y: min(max(screenFrame.maxY - global.y, 12), screenFrame.height - 12)
         )
     }
 
     var body: some View {
         GeometryReader { _ in
             if shouldShow {
-                HStack(alignment: .top, spacing: 10) {
-                    buddy
-                    if let message = model.message {
-                        Text(message)
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .foregroundStyle(.primary)
-                            .lineLimit(5)
-                            .frame(maxWidth: 320, alignment: .leading)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(.white.opacity(0.22))
-                            }
-                            .shadow(color: .black.opacity(0.2), radius: 18, y: 8)
-                            .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
+                buddy
+                    .overlay(alignment: .topLeading) {
+                        if let message = model.message {
+                            Text(message)
+                                .font(.system(size: 14, weight: .medium, design: .rounded))
+                                .foregroundStyle(.primary)
+                                .lineLimit(5)
+                                .frame(maxWidth: 320, alignment: .leading)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(.white.opacity(0.22))
+                                }
+                                .shadow(color: .black.opacity(0.2), radius: 18, y: 8)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .offset(x: 24, y: -2)
+                                .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
+                        }
                     }
-                }
-                .position(position)
-                .animation(.spring(response: model.target == nil ? 0.16 : 0.7, dampingFraction: 0.72), value: position)
-                .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
+                    .position(position)
+                    .animation(.spring(response: model.target == nil ? 0.2 : 0.7, dampingFraction: model.target == nil ? 0.6 : 0.72), value: position)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
             }
         }
         .ignoresSafeArea()
@@ -161,29 +164,39 @@ private struct BuddyView: View {
 
     @ViewBuilder
     private var buddy: some View {
-        ZStack {
-            Circle()
-                .fill(Color(red: 0.27, green: 0.33, blue: 0.78))
-                .frame(width: 34, height: 34)
-                .shadow(color: Color(red: 0.27, green: 0.33, blue: 0.78).opacity(0.5), radius: 12)
+        let blue = Color(red: 0.27, green: 0.33, blue: 0.78)
 
-            switch model.activity {
-            case .idle:
-                Image(systemName: "sparkles")
-                    .font(.system(size: 15, weight: .bold))
-            case .processing:
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white)
-            case .speaking:
-                Image(systemName: "waveform")
-                    .font(.system(size: 15, weight: .bold))
-            case .failed:
-                Image(systemName: "exclamationmark")
-                    .font(.system(size: 16, weight: .bold))
-            }
+        switch model.activity {
+        case .idle, .speaking:
+            CursorTriangle()
+                .fill(blue)
+                .frame(width: 16, height: 16)
+                .rotationEffect(.degrees(-35))
+                .shadow(color: blue.opacity(0.72), radius: 8)
+        case .listening:
+            Image(systemName: "waveform")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(blue)
+                .shadow(color: blue.opacity(0.72), radius: 8)
+        case .processing:
+            ProgressView()
+                .controlSize(.small)
+                .tint(blue)
+        case .failed:
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(blue)
         }
-        .foregroundStyle(.white)
-        .accessibilityLabel("ScreenSage companion")
+    }
+}
+
+private struct CursorTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.closeSubpath()
+        }
     }
 }

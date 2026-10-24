@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 import Combine
 import SwiftUI
@@ -12,22 +13,81 @@ final class AppModel: ObservableObject {
     private lazy var prompt = PromptPanelController { [weak self] question in
         Task { await self?.ask(question) }
     }
-    private lazy var hotKey = GlobalHotKey { [weak self] in
-        self?.askAboutScreen()
-    }
+    private lazy var hotKey = GlobalHotKey(
+        onPressed: { [weak self] in self?.startListening() },
+        onReleased: { [weak self] in self?.stopListening() }
+    )
     private let capture = ScreenCaptureService()
+    private let transcriber = SpeechTranscriber()
     private let speaker = AVSpeechSynthesizer()
+    private var hotKeyHeld = false
 
     func start() {
         overlay.start()
-        hotKey.register()
+        let permissionPrompt = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        if !AXIsProcessTrustedWithOptions(permissionPrompt) || !hotKey.register() {
+            status = "Accessibility permission required"
+            overlay.showMessage(
+                "Allow ScreenSage in Privacy & Security › Accessibility, then relaunch it.",
+                activity: .failed,
+                for: .seconds(8)
+            )
+        }
     }
 
     func stop() {
+        hotKeyHeld = false
         hotKey.unregister()
+        transcriber.cancel()
         prompt.dismiss()
         overlay.stop()
         speaker.stopSpeaking(at: .immediate)
+    }
+
+    private func startListening() {
+        guard !isWorking else { return }
+        hotKeyHeld = true
+        isWorking = true
+        status = "Preparing microphone…"
+        speaker.stopSpeaking(at: .immediate)
+        overlay.model.target = nil
+        overlay.model.message = nil
+        overlay.model.activity = .listening
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await transcriber.start()
+                guard hotKeyHeld else {
+                    _ = await transcriber.stop()
+                    isWorking = false
+                    status = "Ready"
+                    overlay.model.activity = .idle
+                    return
+                }
+                status = "Listening…"
+            } catch {
+                show(error: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            }
+        }
+    }
+
+    private func stopListening() {
+        hotKeyHeld = false
+        guard isWorking, transcriber.isRecording else { return }
+
+        Task { [weak self] in
+            guard let self else { return }
+            status = "Transcribing…"
+            overlay.model.activity = .processing
+            let question = await transcriber.stop()
+            guard !question.isEmpty else {
+                show(error: "ScreenSage did not hear a question. Hold Control–Option while you speak.")
+                return
+            }
+            isWorking = false
+            await ask(question)
+        }
     }
 
     func askAboutScreen() {
@@ -120,7 +180,7 @@ private struct CompanionMenu: View {
                 }
             }
 
-            Text("The companion follows your pointer. Ask a question and it will read only the display under the pointer.")
+            Text("Hold Control–Option while you speak, then release to ask about the display under your pointer.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -133,7 +193,6 @@ private struct CompanionMenu: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(model.isWorking)
-            .keyboardShortcut(.return, modifiers: [.control, .option])
 
             Divider()
 

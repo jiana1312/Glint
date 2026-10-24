@@ -22,7 +22,11 @@
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>ScreenSage listens only while you hold Control–Option to ask a question.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>ScreenSage captures the display under your pointer only when you ask a question.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>ScreenSage turns your held Control–Option question into text for screen guidance.</string>
 </dict>
 </plist>

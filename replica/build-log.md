@@ -8,15 +8,16 @@ Date: 2026-10-24
 | S02 | partial | Desktop screenshot at 1440×1000, mobile screenshot at 390×844, route and invalid API request verified | Interactive screen-picker and microphone permissions, external share ending, browser console, and a paid Claude response | Mapping a normalized point over an object-contained screen preview and waiting safely for video metadata |
 | S03 | partial | Desktop preferences screenshot at 1440×1000; route returned HTTP 200 | Interactive toggles, blocked-storage state, clear-during-response, mobile and keyboard-only passes | Keeping settings and bounded conversation state local without adding a server database |
 | N01 | partial | Native Swift package compiled, 2/2 coordinate tests passed, ad-hoc signed app bundle launched | Screen Recording approval, live API answer, multi-display hardware pass, release signing and notarization | Keeping the overlay click-through while mapping top-left model coordinates into AppKit's global coordinate space |
+| N02 | partial | Minimal 16-point cursor built; Control–Option transition test passed; 3/3 native tests passed; bundle rebuilt and signature verified | Accessibility, microphone, speech recognition, and multi-display hardware approval; live voice flow; release signing and notarization | Modifier-only push-to-talk needs an event tap plus asynchronous speech finalization without intercepting keystrokes |
 
 ## Verification summary
 
 - `npm run check`: TypeScript build passed; 5/5 web unit tests passed.
-- `npm run mac:test`: native Swift build passed; 2/2 coordinate tests passed.
-- `npm run mac:build`: ad-hoc signed `build/ScreenSage.app` produced and launched successfully.
+- `npm run mac:test`: native Swift build passed; 3/3 coordinate and shortcut-transition tests passed.
+- `npm run mac:build`: ad-hoc signed `build/ScreenSage.app` produced; strict signature verification passed.
 - `/health`: HTTP 200 with `{"ok":true}`.
 - `/`, `/app`, `/settings`, `/design`, `/app.js`, and `/styles.css`: HTTP 200.
 - `POST /api/ask` with invalid input: HTTP 400 with a safe validation message.
 - No paid Anthropic request was made.
 - Google Chrome headless emitted macOS display/allocator warnings while still writing all requested screenshots.
-- The directory is not a Git repository, so screen commits were not created.
+- The project is tracked in a local Git repository; no private GitHub remote has been created yet.

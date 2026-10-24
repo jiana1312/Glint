@@ -15,3 +15,12 @@ import Testing
 
     #expect(guidanceLocation(point, in: frame) == CGPoint(x: 100, y: 200))
 }
+
+@Test func detectsControlOptionPressHoldAndRelease() {
+    let chord: CGEventFlags = [.maskControl, .maskAlternate]
+
+    #expect(controlOptionTransition(wasPressed: false, flags: chord) == .pressed)
+    #expect(controlOptionTransition(wasPressed: true, flags: chord) == .none)
+    #expect(controlOptionTransition(wasPressed: true, flags: [.maskControl]) == .released)
+    #expect(controlOptionTransition(wasPressed: false, flags: [.maskControl, .maskAlternate, .maskShift]) == .none)
+}
