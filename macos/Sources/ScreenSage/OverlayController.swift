@@ -15,6 +15,7 @@ final class OverlayModel: ObservableObject {
     @Published var cursor = NSEvent.mouseLocation
     @Published var activity: Activity = .idle
     @Published var audioPowerLevel: CGFloat = 0
+    @Published var dictationText = ""
     @Published var target: OverlayTarget?
     @Published var message: String?
 }
@@ -132,7 +133,7 @@ private struct BuddyView: View {
     }
 
     var body: some View {
-        GeometryReader { _ in
+        GeometryReader { geometry in
             if shouldShow {
                 buddy
                     .overlay(alignment: .topLeading) {
@@ -164,8 +165,19 @@ private struct BuddyView: View {
                         value: position
                     )
                     .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
+
+                if model.activity == .listening || model.activity == .processing {
+                    DictationHUD(
+                        activity: model.activity,
+                        audioPowerLevel: model.audioPowerLevel,
+                        text: model.dictationText
+                    )
+                    .position(x: geometry.size.width / 2, y: geometry.size.height - 52)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: model.activity)
         .ignoresSafeArea()
     }
 
@@ -194,6 +206,68 @@ private struct BuddyView: View {
         }
         .frame(width: 16, height: 16)
         .accessibilityHidden(true)
+    }
+}
+
+private struct DictationHUD: View {
+    let activity: OverlayModel.Activity
+    let audioPowerLevel: CGFloat
+    let text: String
+
+    private var isListening: Bool { activity == .listening }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(Color.cursorBlue.opacity(0.18))
+                    .frame(width: 34, height: 34)
+
+                if isListening {
+                    CursorWaveform(audioPowerLevel: audioPowerLevel)
+                } else {
+                    CursorSpinner()
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isListening ? "Listening" : "Working")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+
+                Text(text.isEmpty ? (isListening ? "Ask about anything on screen" : "Finishing your question") : text)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.66))
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isListening {
+                Text("⌃⌥")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.52))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(.white.opacity(0.08))
+                    )
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 300, height: 54)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.black.opacity(0.88))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(.white.opacity(0.12), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(isListening ? "Listening for your question" : "Processing your question")
     }
 }
 

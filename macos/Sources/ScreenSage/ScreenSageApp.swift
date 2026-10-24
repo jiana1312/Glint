@@ -8,6 +8,7 @@ import SwiftUI
 final class AppModel: ObservableObject {
     @Published private(set) var isWorking = false
     @Published private(set) var status = "Ready"
+    @Published private(set) var needsAccessibility = false
 
     let overlay = OverlayController()
     private lazy var prompt = PromptPanelController { [weak self] question in
@@ -24,15 +25,41 @@ final class AppModel: ObservableObject {
 
     func start() {
         overlay.start()
-        let permissionPrompt = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        if !AXIsProcessTrustedWithOptions(permissionPrompt) || !hotKey.register() {
-            status = "Accessibility permission required"
-            overlay.showMessage(
-                "Allow ScreenSage in Privacy & Security › Accessibility, then relaunch it.",
-                activity: .failed,
-                for: .seconds(8)
+        refreshAccessibility(promptIfNeeded: true)
+    }
+
+    func refreshAccessibility(promptIfNeeded: Bool = false) {
+        let trusted: Bool
+        if promptIfNeeded {
+            trusted = AXIsProcessTrustedWithOptions(
+                ["AXTrustedCheckOptionPrompt": true] as CFDictionary
             )
+        } else {
+            trusted = AXIsProcessTrusted()
         }
+
+        guard trusted, hotKey.register() else {
+            needsAccessibility = true
+            status = "Accessibility permission required"
+            if promptIfNeeded {
+                overlay.showMessage(
+                    "Enable ScreenSage in Privacy & Security › Accessibility.",
+                    activity: .failed,
+                    for: .seconds(8)
+                )
+            }
+            return
+        }
+
+        needsAccessibility = false
+        if !isWorking { status = "Ready" }
+    }
+
+    func openAccessibilitySettings() {
+        guard let url = URL(
+            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        ) else { return }
+        NSWorkspace.shared.open(url)
     }
 
     func stop() {
@@ -53,21 +80,28 @@ final class AppModel: ObservableObject {
         overlay.model.target = nil
         overlay.model.message = nil
         overlay.model.audioPowerLevel = 0
+        overlay.model.dictationText = "Ask about anything on screen"
         overlay.model.activity = .listening
 
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await transcriber.start { [weak self] level in
-                    guard let self else { return }
-                    overlay.model.audioPowerLevel = max(
-                        level,
-                        overlay.model.audioPowerLevel * 0.72
-                    )
-                }
+                try await transcriber.start(
+                    onAudioPower: { [weak self] level in
+                        guard let self else { return }
+                        overlay.model.audioPowerLevel = max(
+                            level,
+                            overlay.model.audioPowerLevel * 0.72
+                        )
+                    },
+                    onTranscript: { [weak self] transcript in
+                        self?.overlay.model.dictationText = transcript
+                    }
+                )
                 guard hotKeyHeld else {
                     _ = await transcriber.stop()
                     overlay.model.audioPowerLevel = 0
+                    overlay.model.dictationText = ""
                     isWorking = false
                     status = "Ready"
                     overlay.model.activity = .idle
@@ -87,6 +121,7 @@ final class AppModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             status = "Transcribing…"
+            overlay.model.dictationText = "Finishing your question"
             overlay.model.activity = .processing
             let question = await transcriber.stop()
             overlay.model.audioPowerLevel = 0
@@ -115,12 +150,14 @@ final class AppModel: ObservableObject {
         isWorking = true
         status = "Reading screen…"
         overlay.model.activity = .processing
-        overlay.model.message = "Reading this screen…"
+        overlay.model.dictationText = "Reading this screen"
+        overlay.model.message = nil
 
         do {
             let jpeg = try await capture.capture(displayID: id)
             let guidance = try await APIClient().ask(question: question, jpeg: jpeg)
             status = "Ready"
+            overlay.model.dictationText = ""
             overlay.model.activity = .speaking
 
             if let point = guidance.point {
@@ -142,6 +179,7 @@ final class AppModel: ObservableObject {
     private func show(error: String) {
         status = "Needs attention"
         overlay.model.audioPowerLevel = 0
+        overlay.model.dictationText = ""
         overlay.showMessage(error, activity: .failed, for: .seconds(7))
         isWorking = false
     }
@@ -154,6 +192,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         model.start()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.refreshAccessibility()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -194,6 +236,16 @@ private struct CompanionMenu: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if model.needsAccessibility {
+                Button {
+                    model.openAccessibilitySettings()
+                } label: {
+                    Label("Enable Control–Option", systemImage: "keyboard.badge.ellipsis")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            }
 
             Button {
                 model.askAboutScreen()

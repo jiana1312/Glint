@@ -7,7 +7,7 @@ Voice questions,conversation,must,yes,yes,Web Speech API with typed fallback; mi
 Screen-aware AI answers,intelligence,must,yes,yes,Official Anthropic SDK on server; paid request not exercised
 Spoken answers,voice,must,yes,yes,Browser speech synthesis
 Visual point guidance,guidance,must,yes,yes,Normalized point mapped over object-contained preview and native display coordinates
-Cursor-following macOS companion,guidance,must,yes,yes,MIT-reference equilateral #3380FF cursor with matching glow offset spring waveform and spinner; hold Control-Option for native push-to-talk
+Cursor-following macOS companion,guidance,must,yes,yes,MIT-reference equilateral #3380FF cursor plus bottom-center live-transcript dictation HUD; hold Control-Option for native push-to-talk
 Helpful permission and API errors,reliability,must,yes,yes,Invalid API input verified with HTTP 400
 Responsive desktop and mobile layout,interface,should,yes,yes,Verified at 1440px and 390px
 Keyboard-complete core flow,accessibility,should,yes,yes,Semantic controls plus Ctrl/Cmd+Enter submission

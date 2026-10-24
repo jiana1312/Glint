@@ -34,7 +34,10 @@ final class SpeechTranscriber {
 
     private(set) var isRecording = false
 
-    func start(onAudioPower: @escaping @MainActor @Sendable (CGFloat) -> Void) async throws {
+    func start(
+        onAudioPower: @escaping @MainActor @Sendable (CGFloat) -> Void,
+        onTranscript: @escaping @MainActor @Sendable (String) -> Void
+    ) async throws {
         cancel()
         try await authorize()
         guard let recognizer, recognizer.isAvailable else {
@@ -56,6 +59,7 @@ final class SpeechTranscriber {
             let text = result?.bestTranscription.formattedString
             let isFinished = result?.isFinal == true || error != nil
             Task { @MainActor in
+                if let text { onTranscript(text) }
                 self?.receive(text: text, isFinished: isFinished)
             }
         }

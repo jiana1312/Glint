@@ -10,12 +10,13 @@ Date: 2026-10-24
 | N01 | partial | Native Swift package compiled, 2/2 coordinate tests passed, ad-hoc signed app bundle launched | Screen Recording approval, live API answer, multi-display hardware pass, release signing and notarization | Keeping the overlay click-through while mapping top-left model coordinates into AppKit's global coordinate space |
 | N02 | partial | Minimal 16-point cursor built; Control–Option transition test passed; 3/3 native tests passed; bundle rebuilt and signature verified | Accessibility, microphone, speech recognition, and multi-display hardware approval; live voice flow; release signing and notarization | Modifier-only push-to-talk needs an event tap plus asynchronous speech finalization without intercepting keystrokes |
 | N03 | partial | Matched the MIT reference cursor geometry, #3380FF color, glow, offset, tracking interval, spring, reactive five-bar waveform, and spinner; 3/3 tests passed; rebuilt app launched | Visual comparison against live Clicky, permission flow, and physical multi-display test | Matching the reference required reproducing its equilateral path and audio-power smoothing instead of using SF Symbols |
+| N04 | partial | Added a bottom-center dictation HUD with live transcript, reactive waveform, processing state, and actionable Accessibility recovery; 3/3 tests passed; release bundle rebuilt and signature verified | Relaunch was blocked by the execution policy, so the HUD still needs an in-app visual pass plus live microphone and permission testing | The reference repository only uses cursor-state visuals, so the larger dictation HUD is an independent Wispr-style treatment |
 
 ## Verification summary
 
 - `npm run check`: TypeScript build passed; 5/5 web unit tests passed.
 - `npm run mac:test`: native Swift build passed; 3/3 coordinate and shortcut-transition tests passed.
-- `npm run mac:build`: ad-hoc signed `build/ScreenSage.app` produced; strict signature verification passed.
+- `npm run mac:build`: ad-hoc signed `build/ScreenSage.app` produced; strict signature verification passed after the dictation HUD changes.
 - `/health`: HTTP 200 with `{"ok":true}`.
 - `/`, `/app`, `/settings`, `/design`, `/app.js`, and `/styles.css`: HTTP 200.
 - `POST /api/ask` with invalid input: HTTP 400 with a safe validation message.
