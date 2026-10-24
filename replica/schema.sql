@@ -1,0 +1,2 @@
+-- ScreenSage MVP is local-first and has no server-side persistence.
+-- Add a database only when accounts, cross-device history, billing, or jobs enter scope.

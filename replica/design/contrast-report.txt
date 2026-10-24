@@ -1,0 +1,17 @@
+WCAG 2.2 contrast check — 2026-10-24
+
+AAA  15.92:1  text on bg
+AAA  17.08:1  text on surface
+AAA  14.88:1  text on surface-raised
+AA    5.77:1  text-muted on bg
+AA    6.19:1  text-muted on surface
+AA    6.34:1  on-accent on accent
+AA    5.91:1  accent on bg
+AA    6.34:1  accent on surface
+AAA   7.17:1  danger on surface
+AA    6.50:1  success on surface
+AA    6.99:1  warning on surface
+PASS  4.68:1  border-input on surface (UI)
+PASS  6.08:1  focus on surface (UI)
+
+13 pairs, 0 failing AA

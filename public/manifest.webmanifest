@@ -1,0 +1,9 @@
+{
+  "name": "ScreenSage",
+  "short_name": "ScreenSage",
+  "description": "Ask questions about the screen you choose to share.",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#F5F7FB",
+  "theme_color": "#4354C5"
+}

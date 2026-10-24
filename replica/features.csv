@@ -1,0 +1,27 @@
+feature,area,priority,original,clone,notes
+Privacy-first welcome gate,onboarding,must,yes,yes,Independent copy and identity
+Explicit screen-share start and stop,capture,must,yes,yes,Browser getDisplayMedia; interactive permission flow not automated
+Current-frame capture for each question,capture,must,yes,yes,One compressed JPEG per request; no local persistence
+Text questions,conversation,must,yes,yes,
+Voice questions,conversation,must,yes,yes,Web Speech API with typed fallback; microphone flow not automated
+Screen-aware AI answers,intelligence,must,yes,yes,Official Anthropic SDK on server; paid request not exercised
+Spoken answers,voice,must,yes,yes,Browser speech synthesis
+Visual point guidance,guidance,must,yes,yes,Normalized point mapped over object-contained preview
+Helpful permission and API errors,reliability,must,yes,yes,Invalid API input verified with HTTP 400
+Responsive desktop and mobile layout,interface,should,yes,yes,Verified at 1440px and 390px
+Keyboard-complete core flow,accessibility,should,yes,yes,Semantic controls plus Ctrl/Cmd+Enter submission
+Visible focus and semantic labels,accessibility,should,yes,yes,
+Conversation history in current browser,conversation,should,yes,yes,Local storage only; capped at 40 messages
+Speech preference,settings,should,yes,yes,
+Clear local conversation,settings,should,yes,yes,
+Installable web app,distribution,should,no,yes,Manifest included; icons deferred
+Streaming answer text,intelligence,could,yes,no,Non-streaming is sufficient for MVP
+Always-on voice mode,voice,could,yes,no,Requires stronger interruption controls
+Drawing and circles,guidance,could,yes,no,Single point is MVP
+Multiple assistants with memory,agents,could,yes,no,
+File attachments,conversation,could,yes,no,
+Browser extension,automation,could,yes,no,
+Native OS computer control,automation,could,yes,skip,Requires signed native accessibility client
+Third-party integrations,integrations,could,yes,skip,Requires OAuth and partner operations
+Recurring background agents,agents,could,yes,skip,Requires durable job infrastructure
+Billing and teams,commerce,could,yes,skip,Not part of core loop
