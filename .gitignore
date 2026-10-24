@@ -3,3 +3,6 @@ dist/
 .env
 .DS_Store
 replica/clone-screens/*.png
+build/
+macos/.build/
+macos/.swiftpm/

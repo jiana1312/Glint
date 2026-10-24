@@ -2,15 +2,16 @@
 
 ## Stack
 
-- **App:** Browser application in semantic HTML, tokenized CSS, and modern JavaScript — the platform already supplies capture, microphone recognition, speech playback, canvas, routing, and storage.
-- **Server:** Node.js + TypeScript using the built-in HTTP server — one static server and one JSON route do not justify a web framework.
+- **Web app:** Browser application in semantic HTML, tokenized CSS, and modern JavaScript for onboarding, settings, and the browser-compatible assistant flow.
+- **macOS app:** SwiftUI + AppKit menu-bar companion with one click-through overlay per display, ScreenCaptureKit capture, a global Control–Option–Return shortcut, and system speech synthesis.
+- **Server:** Node.js + TypeScript using the built-in HTTP server — both clients share one validated JSON route, so a web framework is unnecessary.
 - **AI:** Official `@anthropic-ai/sdk`, Claude Opus 5.5 vision, low effort, server-side refusal fallback — API credentials never enter the browser.
 - **Validation:** Zod shared on the server for request and structured response validation.
 - **Storage:** Browser localStorage for conversation and preferences; no server persistence in the MVP.
 - **Hosting:** Any Node host with HTTPS. HTTPS is required for production screen/microphone APIs.
 - **Testing:** Node's built-in test runner plus TypeScript compilation; no test framework dependency.
 
-There is one deployable service, no database, no auth, no workers, and no microservices. A production account system is deliberately deferred until the core loop proves useful.
+There is one server and two clients (web and macOS), with no database, auth, workers, or microservices. The native app keeps credentials server-side by calling the same local API as the browser.
 
 ## Trust boundary and data flow
 
@@ -20,7 +21,9 @@ There is one deployable service, no database, no auth, no workers, and no micros
 4. The server validates size and media type, removes the data-URL prefix, and calls Claude through the official SDK.
 5. The server returns an original answer and optional normalized point `{ x, y, label }`.
 6. The browser renders the answer, optionally speaks it, and draws the point over the preview.
-7. This app never writes image or audio payloads to disk. Conversation text and settings remain in that browser until cleared.
+7. The macOS companion polls the system pointer, renders a separate click-through buddy beside it, and captures only the display under the pointer after a submitted question.
+8. A normalized model point is converted from top-left image coordinates to AppKit global coordinates so the buddy can move to the visible target.
+9. Neither client writes image or audio payloads to disk. Browser conversation text and settings remain local until cleared.
 
 ## Schema
 
@@ -77,7 +80,8 @@ The server sends no stack traces or secrets to the browser.
 - **Privacy:** no screenshot logging, analytics payloads, server persistence, or browser storage of frames.
 - **Rate limits/abuse:** public deployment needs per-IP/account limits before launch; local development does not.
 - **Multi-tenancy/GDPR deletion:** no hosted user data in this slice. Clearing local data is immediate; provider retention follows the account's Anthropic settings.
-- **Native parity:** a website cannot operate arbitrary desktop applications or insert system-wide text. That requires a later signed native shell with accessibility review.
+- **Native permissions:** the macOS companion needs Screen Recording permission for questions, while cursor following itself remains click-through and does not control other applications.
+- **Distribution:** the development bundle is ad-hoc signed; public distribution still requires an Apple Developer identity, hardened runtime, notarization, and release signing.
 
 ## Build order
 
@@ -107,6 +111,12 @@ Screens: S03. Storage: LocalStateV1 preferences and bounded message history. Rou
 - Clear local conversation.
 - Installable manifest if the browser behavior is accepted.
 
-### Deferred native release
+### M4 — native macOS companion
 
-A signed Tauri/Swift/Windows shell, OS-level capture, system-wide dictation, accessibility permissions, automation confirmations, accounts, quotas, billing, OAuth integrations, and durable jobs are separate product milestones—not hidden inside the web MVP.
+- Menu-bar app and click-through overlay on every display.
+- Buddy follows the system pointer and moves to model-provided visual guidance.
+- Control–Option–Return opens a typed prompt beside the pointer.
+- ScreenCaptureKit captures the display under the pointer only after submission.
+- Reuses `POST /api/ask`; credentials remain on the local server.
+
+Voice push-to-talk, native conversation history, release signing/notarization, accounts, quotas, billing, OAuth integrations, and durable jobs remain separate milestones.

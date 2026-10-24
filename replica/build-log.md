@@ -7,10 +7,13 @@ Date: 2026-10-24
 | S01 | done | Desktop welcome screenshot at 1440×1000; route returned HTTP 200 | Automated keyboard and console-error pass | Keeping the privacy boundary clear without borrowing source-product copy or visuals |
 | S02 | partial | Desktop screenshot at 1440×1000, mobile screenshot at 390×844, route and invalid API request verified | Interactive screen-picker and microphone permissions, external share ending, browser console, and a paid Claude response | Mapping a normalized point over an object-contained screen preview and waiting safely for video metadata |
 | S03 | partial | Desktop preferences screenshot at 1440×1000; route returned HTTP 200 | Interactive toggles, blocked-storage state, clear-during-response, mobile and keyboard-only passes | Keeping settings and bounded conversation state local without adding a server database |
+| N01 | partial | Native Swift package compiled, 2/2 coordinate tests passed, ad-hoc signed app bundle launched | Screen Recording approval, live API answer, multi-display hardware pass, release signing and notarization | Keeping the overlay click-through while mapping top-left model coordinates into AppKit's global coordinate space |
 
 ## Verification summary
 
-- `npm run check`: TypeScript build passed; 5/5 unit tests passed.
+- `npm run check`: TypeScript build passed; 5/5 web unit tests passed.
+- `npm run mac:test`: native Swift build passed; 2/2 coordinate tests passed.
+- `npm run mac:build`: ad-hoc signed `build/ScreenSage.app` produced and launched successfully.
 - `/health`: HTTP 200 with `{"ok":true}`.
 - `/`, `/app`, `/settings`, `/design`, `/app.js`, and `/styles.css`: HTTP 200.
 - `POST /api/ask` with invalid input: HTTP 400 with a safe validation message.

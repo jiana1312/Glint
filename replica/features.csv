@@ -6,7 +6,8 @@ Text questions,conversation,must,yes,yes,
 Voice questions,conversation,must,yes,yes,Web Speech API with typed fallback; microphone flow not automated
 Screen-aware AI answers,intelligence,must,yes,yes,Official Anthropic SDK on server; paid request not exercised
 Spoken answers,voice,must,yes,yes,Browser speech synthesis
-Visual point guidance,guidance,must,yes,yes,Normalized point mapped over object-contained preview
+Visual point guidance,guidance,must,yes,yes,Normalized point mapped over object-contained preview and native display coordinates
+Cursor-following macOS companion,guidance,must,yes,yes,Click-through overlays follow the pointer across displays; Control-Option-Return opens the prompt
 Helpful permission and API errors,reliability,must,yes,yes,Invalid API input verified with HTTP 400
 Responsive desktop and mobile layout,interface,should,yes,yes,Verified at 1440px and 390px
 Keyboard-complete core flow,accessibility,should,yes,yes,Semantic controls plus Ctrl/Cmd+Enter submission
