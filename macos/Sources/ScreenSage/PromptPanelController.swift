@@ -11,24 +11,21 @@ final class PromptPanelController {
     }
 
     func show() {
-        let size = CGSize(width: 440, height: 150)
+        let size = CGSize(width: 336, height: 56)
         let cursor = NSEvent.mouseLocation
         let screen = screenContaining(cursor)
         let visible = screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
         let origin = CGPoint(
-            x: min(max(cursor.x + 24, visible.minX), visible.maxX - size.width),
-            y: min(max(cursor.y - size.height - 24, visible.minY), visible.maxY - size.height)
+            x: min(max(cursor.x + 26, visible.minX + 8), visible.maxX - size.width - 8),
+            y: min(max(cursor.y - size.height - 18, visible.minY + 8), visible.maxY - size.height - 8)
         )
 
-        let panel = NSPanel(
+        let panel = PromptPanel(
             contentRect: CGRect(origin: origin, size: size),
-            styleMask: [.titled, .fullSizeContentView],
+            styleMask: [.borderless],
             backing: .buffered,
             defer: false
         )
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isMovableByWindowBackground = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
@@ -54,6 +51,10 @@ final class PromptPanelController {
     }
 }
 
+private final class PromptPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 private struct PromptView: View {
     @State private var question = ""
     @FocusState private var focused: Bool
@@ -64,32 +65,46 @@ private struct PromptView: View {
     private var trimmed: String { question.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Ask about this screen", systemImage: "sparkles")
-                    .font(.headline)
-                Spacer()
-                Button(action: onCancel) {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
-            }
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(red: 51 / 255, green: 128 / 255, blue: 1))
+                .frame(width: 32, height: 32)
+                .background(.white.opacity(0.08), in: Circle())
 
-            HStack(spacing: 10) {
-                TextField("What should I look at?", text: $question)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
-                    .onSubmit(submit)
-                    .accessibilityLabel("Question about the screen")
+            TextField("Ask about this screen…", text: $question)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+                .focused($focused)
+                .onSubmit(submit)
+                .accessibilityLabel("Question about the screen")
 
-                Button("Ask", action: submit)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(trimmed.isEmpty)
+            Button(action: submit) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(
+                        trimmed.isEmpty
+                            ? Color.white.opacity(0.1)
+                            : Color(red: 51 / 255, green: 128 / 255, blue: 1),
+                        in: Circle()
+                    )
             }
+            .buttonStyle(.plain)
+            .disabled(trimmed.isEmpty)
+            .accessibilityLabel("Ask")
         }
-        .padding(20)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 10)
+        .frame(width: 336, height: 56)
+        .background(
+            Capsule()
+                .fill(Color.black.opacity(0.9))
+                .overlay {
+                    Capsule().stroke(.white.opacity(0.14), lineWidth: 1)
+                }
+        )
         .onAppear { focused = true }
         .onExitCommand(perform: onCancel)
     }

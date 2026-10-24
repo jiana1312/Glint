@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 enum ModifierChordTransition: Equatable {
     case none
@@ -16,8 +17,12 @@ func controlOptionTransition(wasPressed: Bool, flags: CGEventFlags) -> ModifierC
 
 @MainActor
 final class GlobalHotKey {
+    private static let logger = Logger(subsystem: "com.screensage.companion", category: "hotkey")
+
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var globalMonitor: Any?
+    private var localMonitor: Any?
     private(set) var isPressed = false
 
     private let onPressed: () -> Void
@@ -30,7 +35,16 @@ final class GlobalHotKey {
 
     @discardableResult
     func register() -> Bool {
-        guard eventTap == nil else { return true }
+        // Monitors are cheap and catch hardware modifier changes even when the
+        // session tap is refused or silently disabled by the system.
+        installMonitors()
+
+        // If we already have a tap, just make sure it is live again (e.g. the
+        // grant landed after a previous launch).
+        if let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: true)
+            return true
+        }
 
         let mask = [CGEventType.flagsChanged, .keyDown, .keyUp].reduce(CGEventMask(0)) {
             $0 | (1 << $1.rawValue)
@@ -54,7 +68,9 @@ final class GlobalHotKey {
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
-            return false
+            // Monitors are still installed, so the hot key keeps working.
+            Self.logger.notice("event tap unavailable, relying on NSEvent monitors")
+            return globalMonitor != nil
         }
 
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
@@ -62,6 +78,7 @@ final class GlobalHotKey {
         CGEvent.tapEnable(tap: tap, enable: true)
         eventTap = tap
         runLoopSource = source
+        Self.logger.notice("event tap installed")
         return true
     }
 
@@ -78,14 +95,52 @@ final class GlobalHotKey {
         }
         runLoopSource = nil
         eventTap = nil
+        removeMonitors()
+    }
+
+    private func installMonitors() {
+        guard globalMonitor == nil else { return }
+
+        let matching: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .keyUp]
+
+        // Events delivered to other apps. Requires Accessibility, which this
+        // app already asks for at launch.
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: matching) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.handle(flags: event.cgEvent?.flags ?? [])
+            }
+        }
+
+        // Events delivered to this app (menu bar panel, prompt composer).
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: matching) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.handle(flags: event.cgEvent?.flags ?? [])
+            }
+            return event
+        }
+
+        Self.logger.notice("NSEvent monitors installed")
+    }
+
+    private func removeMonitors() {
+        if let globalMonitor {
+            NSEvent.removeMonitor(globalMonitor)
+            self.globalMonitor = nil
+        }
+        if let localMonitor {
+            NSEvent.removeMonitor(localMonitor)
+            self.localMonitor = nil
+        }
     }
 
     private func handle(flags: CGEventFlags) {
         switch controlOptionTransition(wasPressed: isPressed, flags: flags) {
         case .pressed:
+            Self.logger.notice("chord pressed")
             isPressed = true
             onPressed()
         case .released:
+            Self.logger.notice("chord released")
             isPressed = false
             onReleased()
         case .none:
@@ -94,6 +149,7 @@ final class GlobalHotKey {
     }
 
     private func enableTap() {
+        Self.logger.notice("tap was disabled by the system, re-enabling")
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: true)
         }

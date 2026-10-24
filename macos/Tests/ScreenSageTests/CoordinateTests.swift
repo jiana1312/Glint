@@ -24,3 +24,15 @@ import Testing
     #expect(controlOptionTransition(wasPressed: true, flags: [.maskControl]) == .released)
     #expect(controlOptionTransition(wasPressed: false, flags: [.maskControl, .maskAlternate, .maskShift]) == .none)
 }
+
+@Test func followsReferenceNavigationArcAndTiming() {
+    let start = CGPoint(x: 0, y: 0)
+    let end = CGPoint(x: 100, y: 0)
+
+    #expect(navigationBezierPoint(from: start, to: end, progress: 0) == start)
+    #expect(navigationBezierPoint(from: start, to: end, progress: 0.5) == CGPoint(x: 50, y: -10))
+    #expect(navigationBezierPoint(from: start, to: end, progress: 1) == end)
+    #expect(navigationDuration(for: 0) == 0.6)
+    #expect(navigationDuration(for: 800) == 1)
+    #expect(navigationDuration(for: 2_000) == 1.4)
+}

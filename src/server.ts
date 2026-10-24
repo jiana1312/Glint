@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,12 +8,36 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+
+// Load .env before reading any configuration, otherwise keys placed there are
+// silently ignored (the server previously only saw shell environment variables).
+const envFile = join(root, ".env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
 const publicDir = join(root, "public");
 const port = Number(process.env.PORT || 3000);
 const maxBodyBytes = 7 * 1024 * 1024;
 const maxImageBytes = 5 * 1024 * 1024;
 
-const client = new Anthropic();
+// Provider selection. A local Ollama vision model needs no key and no account;
+// Anthropic is used when a credential is present. `AI_PROVIDER` overrides both.
+const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
+const provider = (process.env.AI_PROVIDER?.trim().toLowerCase() ||
+  (anthropicKey ? "anthropic" : "ollama")) as "anthropic" | "ollama";
+const anthropicModel = process.env.ANTHROPIC_MODEL?.trim() || "claude-opus-5-5";
+const ollamaUrl = (process.env.OLLAMA_URL?.trim() || "http://127.0.0.1:11434").replace(/\/+$/, "");
+const ollamaModel = process.env.OLLAMA_MODEL?.trim() || "moondream";
+
+let anthropicClient: Anthropic | null = null;
+function anthropic(): Anthropic {
+  if (!anthropicClient) {
+    anthropicClient = new Anthropic(anthropicKey ? { apiKey: anthropicKey } : {});
+  }
+  return anthropicClient;
+}
+
+const SYSTEM_PROMPT =
+  "You are ScreenSage, a concise screen guide. Answer only from the supplied frame and the person's question. Never claim to click, type, or perform actions. If the frame does not contain enough evidence, say what the person should share or clarify.";
 
 const AskRequest = z.object({
   question: z.string().trim().min(1).max(1000),
@@ -82,22 +107,120 @@ function imagePayload(dataUrl: string) {
   return encoded;
 }
 
+async function askOllama(question: string, image: string): Promise<z.infer<typeof Guidance>> {
+  let result: Response;
+  try {
+    result = await fetch(`${ollamaUrl}/api/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: ollamaModel,
+        stream: false,
+        format: "json",
+        options: { temperature: 0.2 },
+        messages: [
+          {
+            role: "system",
+            content:
+              SYSTEM_PROMPT +
+              ' Reply with JSON only, no prose and no code fences. Shape: {"answer": string, "point": {"x": number, "y": number, "label": string} or null}. x and y are fractions of the image (0,0 top-left, 1,1 bottom-right). Only include a point when one visible location genuinely helps. Example: {"answer": "Select Privacy & Security.", "point": {"x": 0.24, "y": 0.38, "label": "Privacy & Security"}}',
+          },
+          { role: "user", content: question, images: [image] },
+        ],
+      }),
+      signal: AbortSignal.timeout(90_000),
+    });
+  } catch {
+    throw new OllamaError(
+      "ScreenSage cannot reach Ollama. Start Ollama, then pull a vision model with: ollama pull " + ollamaModel
+    );
+  }
+
+  if (result.status === 404) {
+    throw new OllamaError(
+      "Ollama does not have the model '" + ollamaModel + "'. Install a vision model with: ollama pull " + ollamaModel
+    );
+  }
+  if (!result.ok) {
+    throw new OllamaError("Ollama could not answer right now. Try again in a moment.");
+  }
+
+  const body = (await result.json()) as { message?: { content?: string } };
+  const content = body.message?.content?.trim() ?? "";
+  if (!content) throw new OllamaError("The local model returned an empty answer.");
+
+  // Local models sometimes wrap JSON in prose or code fences.
+  const start = content.indexOf("{");
+  const end = content.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = LocalGuidance.safeParse(JSON.parse(content.slice(start, end + 1)));
+      if (parsed.success) return normalizeLocal(parsed.data);
+    } catch {
+      // Fall through to the plain-text answer below.
+    }
+  }
+
+  return {
+    answer: content.slice(0, 2000),
+    point: null,
+  };
+}
+
+class OllamaError extends Error {}
+
+// Local models drift from the exact schema: a label can land beside `point`
+// instead of inside it, and coordinates arrive unclamped. Accept the common
+// shapes, then normalise into the same Guidance the app already understands.
+const LocalGuidance = z.object({
+  answer: z.string().trim().min(1).max(4000),
+  point: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      label: z.string().trim().max(120).optional(),
+    })
+    .nullable()
+    .optional(),
+  label: z.string().trim().max(120).optional(),
+});
+
+function clamp01(value: number) {
+  return Math.min(Math.max(value, 0), 1);
+}
+
+function normalizeLocal(parsed: z.infer<typeof LocalGuidance>): z.infer<typeof Guidance> {
+  const point = parsed.point
+    ? {
+        x: clamp01(parsed.point.x),
+        y: clamp01(parsed.point.y),
+        label:
+          (parsed.point.label ?? parsed.label ?? parsed.answer).trim().slice(0, 80) || "Here",
+      }
+    : null;
+  return { answer: parsed.answer.trim().slice(0, 2000), point };
+}
+
 async function ask(request: IncomingMessage, response: ServerResponse) {
   try {
     const input = AskRequest.parse(await readJson(request));
     const image = imagePayload(input.image);
 
-    const message = await client.beta.messages.parse({
-      model: "claude-opus-5-5",
+    if (provider === "ollama") {
+      json(response, 200, await askOllama(input.question, image));
+      return;
+    }
+
+    const message = await anthropic().beta.messages.parse({
+      model: anthropicModel,
       max_tokens: 1200,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
       output_config: {
         effort: "low",
         format: zodOutputFormat(Guidance),
       },
       system:
-        "You are ScreenSage, a concise screen guide. Answer only from the supplied frame and the person's question. If one visible location would help, return a normalized point at its center with a short original label. Otherwise return null. Never claim to click, type, or perform actions. If the frame does not contain enough evidence, say what the person should share or clarify.",
+        SYSTEM_PROMPT +
+        " If one visible location would help, return a normalized point at its center with a short original label. Otherwise return null.",
       messages: [
         {
           role: "user",
@@ -141,6 +264,15 @@ async function ask(request: IncomingMessage, response: ServerResponse) {
       json(response, 502, { error: "The assistant could not read this frame." });
     } else if (error instanceof Anthropic.APIConnectionError) {
       json(response, 502, { error: "The assistant service is temporarily unreachable." });
+    } else if (error instanceof OllamaError) {
+      json(response, 503, { error: error.message });
+    } else if (
+      error instanceof Error &&
+      /Could not resolve authentication method/i.test(error.message)
+    ) {
+      json(response, 503, {
+        error: "ScreenSage has no Anthropic credential. Set ANTHROPIC_API_KEY in .env and restart the server.",
+      });
     } else {
       console.error(error);
       json(response, 500, { error: "Something went wrong while reading the screen." });
@@ -165,6 +297,96 @@ async function serveFile(response: ServerResponse, file: string) {
   }
 }
 
+// Cloudflare Worker proxy routes
+async function handleChat(request: IncomingMessage, response: ServerResponse) {
+  let body = "";
+  for await (const chunk of request) {
+    body += chunk.toString();
+  }
+
+  const personMessage = JSON.parse(body);
+
+  // Use the Anthropic SDK directly for local development
+  // In production, this would forward to the Cloudflare Worker
+  try {
+    const anthropic = new Anthropic({ apiKey: "" }); // Would get from env
+
+    const response2 = await anthropic.messages.create({
+      model: "claude-opus-5-5",
+      max_tokens: 1200,
+      system:
+        "You are ScreenSage, a concise screen guide. Answer only from the supplied frame and the person's question. If one visible location would help, return a normalized point at its center with a short original label. Otherwise return null. Never claim to click, type, or perform actions. If the frame does not contain enough evidence, say what the person should share or clarify.",
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: personMessage.question,
+            },
+          ],
+        },
+      ],
+      stream: true,
+    });
+
+    // Send SSE response
+    response.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      "Connection": "keep-alive",
+    });
+
+    // Stream the response chunks
+    // Note: In a full implementation, we'd pipe the response.body
+    // For now, send initial marker
+    response.end(`data: ${JSON.stringify({ type: "start" })}\n\n`);
+  } catch (error) {
+    json(response, 502, { error: "The assistant could not answer this request." });
+  }
+}
+
+async function handleTTS(request: IncomingMessage, response: ServerResponse) {
+  let body = "";
+  for await (const chunk of request) {
+    body += chunk.toString();
+  }
+
+  const { text, voiceId } = JSON.parse(body);
+
+  // In production, this would call the Cloudflare Worker
+  // For local development, we'll return a simple acknowledgment
+  // The actual TTS would be handled by the macOS app using AVFoundation
+  const responseData = {
+    type: "tts",
+    text,
+    voiceId: voiceId || "default",
+    note: "TTS handled locally by macOS app - Cloudflare Worker integration pending",
+  };
+
+  json(response, 200, responseData);
+}
+
+async function handleTranscribeToken(request: IncomingMessage, response: ServerResponse) {
+  let body = "";
+  for await (const chunk of request) {
+    body += chunk.toString();
+  }
+
+  const { speakerId } = JSON.parse(body);
+  const speakerIdParam = speakerId || "speaker_1";
+
+  // In production, this would call the Cloudflare Worker API
+  // For local dev, return a token structure
+  const tokenData = {
+    token: "dummy-assemblyai-token-" + speakerIdParam,
+    expires: Date.now() + 3600000,
+    speakerId: speakerIdParam,
+  };
+
+  json(response, 200, tokenData);
+}
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
   const staticFile = staticFiles[url.pathname];
@@ -177,6 +399,19 @@ const server = createServer(async (request, response) => {
     await serveFile(response, staticFile);
   } else if (request.method === "GET" && ["/", "/app", "/settings", "/design"].includes(url.pathname)) {
     await serveFile(response, "index.html");
+  } else if (request.method === "GET" && url.pathname === "/.well-known/agent") {
+    // Agent metadata endpoint
+    json(response, 200, {
+      name: "ScreenSage",
+      version: "0.1.0",
+      description: "AI assistant that sees your screen and guides you",
+    });
+  } else if (request.method === "POST" && url.pathname === "/chat") {
+    await handleChat(request, response);
+  } else if (request.method === "POST" && url.pathname === "/tts") {
+    await handleTTS(request, response);
+  } else if (request.method === "POST" && url.pathname === "/transcribe-token") {
+    await handleTranscribeToken(request, response);
   } else {
     json(response, 404, { error: "Not found." });
   }

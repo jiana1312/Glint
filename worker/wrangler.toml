@@ -1,0 +1,11 @@
+[worker]
+name = "clicky-proxy"
+account_id = ""
+
+[env.production]
+vars = {
+  ANTHROPIC_API_KEY = ""
+  ASSEMBLYAI_API_KEY = ""
+  ELEVENLABS_API_KEY = ""
+  ELEVENLABS_VOICE_ID = "pNInz6obldV8uSQMn2lD"
+}

@@ -2,10 +2,43 @@ import AppKit
 import Combine
 import SwiftUI
 
+func navigationDuration(for distance: CGFloat) -> TimeInterval {
+    min(max(TimeInterval(distance / 800), 0.6), 1.4)
+}
+
+func navigationBezierPoint(from start: CGPoint, to end: CGPoint, progress: CGFloat) -> CGPoint {
+    let linear = min(max(progress, 0), 1)
+    let t = linear * linear * (3 - 2 * linear)
+    let distance = hypot(end.x - start.x, end.y - start.y)
+    let control = CGPoint(
+        x: (start.x + end.x) / 2,
+        y: (start.y + end.y) / 2 - min(distance * 0.2, 80)
+    )
+    let inverse = 1 - t
+    return CGPoint(
+        x: inverse * inverse * start.x + 2 * inverse * t * control.x + t * t * end.x,
+        y: inverse * inverse * start.y + 2 * inverse * t * control.y + t * t * end.y
+    )
+}
+
+private func navigationTangentAngle(from start: CGPoint, to end: CGPoint, progress: CGFloat) -> Double {
+    let linear = min(max(progress, 0), 1)
+    let t = linear * linear * (3 - 2 * linear)
+    let distance = hypot(end.x - start.x, end.y - start.y)
+    let control = CGPoint(
+        x: (start.x + end.x) / 2,
+        y: (start.y + end.y) / 2 - min(distance * 0.2, 80)
+    )
+    let dx = 2 * ((1 - t) * (control.x - start.x) + t * (end.x - control.x))
+    let dy = 2 * ((1 - t) * (control.y - start.y) + t * (end.y - control.y))
+    return atan2(dy, dx) * 180 / .pi + 90
+}
+
 @MainActor
 final class OverlayModel: ObservableObject {
     enum Activity: Equatable {
         case idle
+        case armed
         case listening
         case processing
         case speaking
@@ -74,15 +107,9 @@ final class OverlayController {
 
     func point(to location: CGPoint, on displayID: CGDirectDisplayID, label: String) {
         clearTask?.cancel()
-        model.target = OverlayTarget(displayID: displayID, location: location, label: label)
-        model.message = label
+        model.message = nil
         model.activity = .idle
-        clearTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            self?.model.target = nil
-            self?.model.message = nil
-        }
+        model.target = OverlayTarget(displayID: displayID, location: location, label: label)
     }
 
     private func rebuildPanels() {
@@ -110,35 +137,63 @@ final class OverlayController {
     }
 }
 
+private enum NavigationPhase: Equatable {
+    case following
+    case outward
+    case pointing
+    case returning
+}
+
 private struct BuddyView: View {
     @ObservedObject var model: OverlayModel
     let screenFrame: CGRect
     let displayID: CGDirectDisplayID
 
+    @State private var navigationPhase = NavigationPhase.following
+    @State private var flightPosition = CGPoint.zero
+    @State private var flightRotation = -35.0
+    @State private var flightScale: CGFloat = 1
+    @State private var navigationText = ""
+    @State private var navigationLabelOpacity = 0.0
+    @State private var navigationTask: Task<Void, Never>?
+
     private var isCursorScreen: Bool { screenFrame.contains(model.cursor) }
     private var isTargetScreen: Bool { model.target?.displayID == displayID }
     private var shouldShow: Bool { isTargetScreen || (model.target == nil && isCursorScreen) }
+    private var isPromptActivity: Bool {
+        model.activity == .armed || model.activity == .listening || model.activity == .processing
+    }
 
-    private var position: CGPoint {
-        let global: CGPoint
-        if let target = model.target, target.displayID == displayID {
-            global = target.location
-        } else {
-            global = CGPoint(x: model.cursor.x + 35, y: model.cursor.y - 25)
-        }
-        return CGPoint(
-            x: min(max(global.x - screenFrame.minX, 12), screenFrame.width - 12),
-            y: min(max(screenFrame.maxY - global.y, 12), screenFrame.height - 12)
+    private var trackingPosition: CGPoint {
+        localPosition(
+            for: CGPoint(
+                x: model.cursor.x + 26,
+                y: model.cursor.y - 18
+            ),
+            margin: 12
         )
     }
 
+    private var displayPosition: CGPoint {
+        navigationPhase == .following ? trackingPosition : flightPosition
+    }
+
+    private var displayedRotation: Double {
+        navigationPhase == .following ? -35 : flightRotation
+    }
+
+    private var bubbleText: String? {
+        if !navigationText.isEmpty { return navigationText }
+        return model.message
+    }
+
     var body: some View {
-        GeometryReader { geometry in
+        GeometryReader { _ in
             if shouldShow {
                 buddy
                     .overlay(alignment: .topLeading) {
-                        if let message = model.message {
-                            Text(message)
+                        if let bubbleText {
+                            Text(bubbleText)
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.white)
                                 .lineLimit(5)
@@ -152,32 +207,47 @@ private struct BuddyView: View {
                                 )
                                 .fixedSize(horizontal: true, vertical: false)
                                 .offset(x: 18, y: 16)
+                                .scaleEffect(navigationText.isEmpty ? 1 : 0.9 + navigationLabelOpacity * 0.1, anchor: .topLeading)
+                                .opacity(navigationText.isEmpty ? 1 : navigationLabelOpacity)
                                 .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
                         }
+
+                        if isPromptActivity {
+                            DictationHUD(
+                                activity: model.activity,
+                                audioPowerLevel: model.audioPowerLevel,
+                                text: model.dictationText
+                            )
+                            .offset(x: 20, y: 14)
+                            .transition(.scale(scale: 0.88, anchor: .topLeading).combined(with: .opacity))
+                        }
                     }
-                    .position(position)
+                    .position(displayPosition)
                     .animation(
-                        .spring(
-                            response: model.target == nil ? 0.2 : 0.7,
-                            dampingFraction: model.target == nil ? 0.6 : 0.72,
-                            blendDuration: 0
-                        ),
-                        value: position
+                        navigationPhase == .following
+                            ? .spring(response: 0.2, dampingFraction: 0.6, blendDuration: 0)
+                            : nil,
+                        value: displayPosition
                     )
                     .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
-
-                if model.activity == .listening || model.activity == .processing {
-                    DictationHUD(
-                        activity: model.activity,
-                        audioPowerLevel: model.audioPowerLevel,
-                        text: model.dictationText
-                    )
-                    .position(x: geometry.size.width / 2, y: geometry.size.height - 52)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.82), value: model.activity)
+        .onAppear {
+            if let target = model.target, target.displayID == displayID {
+                beginNavigation(to: target)
+            }
+        }
+        .onChange(of: model.target) { _, target in
+            if let target, target.displayID == displayID {
+                beginNavigation(to: target)
+            } else if navigationPhase != .following {
+                cancelNavigation()
+            }
+        }
+        .onDisappear {
+            navigationTask?.cancel()
+        }
         .ignoresSafeArea()
     }
 
@@ -186,9 +256,19 @@ private struct BuddyView: View {
             CursorTriangle()
                 .fill(Color.cursorBlue)
                 .frame(width: 16, height: 16)
-                .rotationEffect(.degrees(-35))
-                .shadow(color: .cursorBlue, radius: 8)
-                .opacity(model.activity == .idle || model.activity == .speaking ? 1 : 0)
+                .rotationEffect(.degrees(displayedRotation))
+                .scaleEffect(flightScale)
+                .shadow(
+                    color: .cursorBlue,
+                    radius: 8 + (flightScale - 1) * 20
+                )
+                .opacity(
+                    model.activity == .idle
+                        || model.activity == .armed
+                        || model.activity == .speaking
+                        ? 1
+                        : 0
+                )
                 .animation(.easeIn(duration: 0.25), value: model.activity)
 
             CursorWaveform(audioPowerLevel: model.audioPowerLevel)
@@ -207,6 +287,131 @@ private struct BuddyView: View {
         .frame(width: 16, height: 16)
         .accessibilityHidden(true)
     }
+
+    private func localPosition(for global: CGPoint, margin: CGFloat) -> CGPoint {
+        CGPoint(
+            x: min(max(global.x - screenFrame.minX, margin), screenFrame.width - margin),
+            y: min(max(screenFrame.maxY - global.y, margin), screenFrame.height - margin)
+        )
+    }
+
+    private func beginNavigation(to target: OverlayTarget) {
+        navigationTask?.cancel()
+        navigationText = ""
+        navigationLabelOpacity = 0
+        flightScale = 1
+        let start = trackingPosition
+        let destination = localPosition(
+            for: CGPoint(
+                x: target.location.x + 8,
+                y: target.location.y - 12
+            ),
+            margin: 20
+        )
+        flightPosition = start
+        navigationPhase = .outward
+
+        navigationTask = Task { @MainActor in
+            guard await fly(from: start, to: destination) else {
+                if !Task.isCancelled { finishNavigation() }
+                return
+            }
+
+            navigationPhase = .pointing
+            flightRotation = -35
+            flightScale = 1
+            for character in target.label {
+                guard !Task.isCancelled else { return }
+                navigationText.append(character)
+                if navigationText.count == 1 {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
+                        navigationLabelOpacity = 1
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(28))
+            }
+
+            do {
+                try await Task.sleep(for: .seconds(3))
+            } catch {
+                return
+            }
+            withAnimation(.easeOut(duration: 0.3)) {
+                navigationLabelOpacity = 0
+            }
+
+            let returnDestination = trackingPosition
+            navigationPhase = .returning
+            guard await fly(
+                from: flightPosition,
+                to: returnDestination,
+                cancelIfCursorMovesFrom: returnDestination
+            ) else {
+                finishNavigation()
+                return
+            }
+            finishNavigation()
+        }
+    }
+
+    private func fly(
+        from start: CGPoint,
+        to destination: CGPoint,
+        cancelIfCursorMovesFrom returnDestination: CGPoint? = nil
+    ) async -> Bool {
+        let distance = hypot(destination.x - start.x, destination.y - start.y)
+        let duration = navigationDuration(for: distance)
+        let startedAt = Date.timeIntervalSinceReferenceDate
+
+        while !Task.isCancelled {
+            if let returnDestination,
+               hypot(
+                   trackingPosition.x - returnDestination.x,
+                   trackingPosition.y - returnDestination.y
+               ) > 100 {
+                return false
+            }
+
+            let linear = min(
+                CGFloat((Date.timeIntervalSinceReferenceDate - startedAt) / duration),
+                1
+            )
+            flightPosition = navigationBezierPoint(
+                from: start,
+                to: destination,
+                progress: linear
+            )
+            flightRotation = navigationTangentAngle(
+                from: start,
+                to: destination,
+                progress: linear
+            )
+            flightScale = 1 + sin(linear * .pi) * 0.3
+
+            if linear >= 1 { return true }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        return false
+    }
+
+    private func finishNavigation() {
+        navigationTask = nil
+        navigationPhase = .following
+        navigationText = ""
+        navigationLabelOpacity = 0
+        flightScale = 1
+        model.target = nil
+        model.message = nil
+    }
+
+    private func cancelNavigation() {
+        navigationTask?.cancel()
+        navigationTask = nil
+        navigationPhase = .following
+        navigationText = ""
+        navigationLabelOpacity = 0
+        flightScale = 1
+    }
 }
 
 private struct DictationHUD: View {
@@ -214,60 +419,70 @@ private struct DictationHUD: View {
     let audioPowerLevel: CGFloat
     let text: String
 
-    private var isListening: Bool { activity == .listening }
-
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Color.cursorBlue.opacity(0.18))
-                    .frame(width: 34, height: 34)
-
-                if isListening {
+        HStack(spacing: 9) {
+            Group {
+                if activity == .armed {
+                    Image(systemName: "keyboard")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.cursorBlue)
+                } else if activity == .listening {
                     CursorWaveform(audioPowerLevel: audioPowerLevel)
                 } else {
                     CursorSpinner()
                 }
             }
+            .frame(width: 24, height: 24)
+            .background(Color.cursorBlue.opacity(0.14), in: Circle())
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isListening ? "Listening" : "Working")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+            Text(displayText)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.84))
+                .lineLimit(1)
+                .truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text(text.isEmpty ? (isListening ? "Ask about anything on screen" : "Finishing your question") : text)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.66))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if isListening {
-                Text("⌃⌥")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.52))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(.white.opacity(0.08))
-                    )
+            if activity == .listening {
+                Text("release")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.44))
             }
         }
-        .padding(.horizontal, 10)
-        .frame(width: 300, height: 54)
+        .padding(.horizontal, 8)
+        .frame(width: 248, height: 42)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.black.opacity(0.88))
+            Capsule()
+                .fill(Color.black.opacity(0.9))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(.white.opacity(0.12), lineWidth: 1)
+                    Capsule().stroke(.white.opacity(0.12), lineWidth: 1)
                 }
-                .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+                .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(isListening ? "Listening for your question" : "Processing your question")
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var displayText: String {
+        if !text.isEmpty { return text }
+        switch activity {
+        case .armed:
+            return "Tap to type · hold to talk"
+        case .listening:
+            return "Listening…"
+        default:
+            return "Working…"
+        }
+    }
+
+    private var accessibilityText: String {
+        switch activity {
+        case .armed:
+            return "Tap Control Option to type, or keep holding to speak"
+        case .listening:
+            return "Listening for your question"
+        default:
+            return "Processing your question"
+        }
     }
 }
 

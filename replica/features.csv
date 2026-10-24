@@ -6,8 +6,8 @@ Text questions,conversation,must,yes,yes,
 Voice questions,conversation,must,yes,yes,Web Speech API with typed fallback; microphone flow not automated
 Screen-aware AI answers,intelligence,must,yes,yes,Official Anthropic SDK on server; paid request not exercised
 Spoken answers,voice,must,yes,yes,Browser speech synthesis
-Visual point guidance,guidance,must,yes,yes,Normalized point mapped over object-contained preview and native display coordinates
-Cursor-following macOS companion,guidance,must,yes,yes,MIT-reference equilateral #3380FF cursor plus bottom-center live-transcript dictation HUD; hold Control-Option for native push-to-talk
+Visual point guidance,guidance,must,yes,yes,Normalized point drives the reference quadratic Bezier flight with tangent rotation scale glow typed label dwell and return
+Cursor-following macOS companion,guidance,must,yes,yes,MIT-reference equilateral #3380FF cursor; tap Control-Option for the compact typed composer or hold for cursor-local dictation
 Helpful permission and API errors,reliability,must,yes,yes,Invalid API input verified with HTTP 400
 Responsive desktop and mobile layout,interface,should,yes,yes,Verified at 1440px and 390px
 Keyboard-complete core flow,accessibility,should,yes,yes,Semantic controls plus Ctrl/Cmd+Enter submission
@@ -18,7 +18,7 @@ Clear local conversation,settings,should,yes,yes,
 Installable web app,distribution,should,no,yes,Manifest included; icons deferred
 Streaming answer text,intelligence,could,yes,no,Non-streaming is sufficient for MVP
 Always-on voice mode,voice,could,yes,no,Requires stronger interruption controls
-Drawing and circles,guidance,could,yes,no,Single point is MVP
+Freehand drawing and circles,guidance,could,no,no,The public Clicky reference implements one-point Bezier guidance rather than line or shape drawing
 Multiple assistants with memory,agents,could,yes,no,
 File attachments,conversation,could,yes,no,
 Browser extension,automation,could,yes,no,

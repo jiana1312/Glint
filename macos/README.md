@@ -7,10 +7,45 @@ A native menu-bar companion that follows the system pointer across displays. It 
 ```bash
 npm run build
 npm start
+./macos/setup-signing-identity.sh   # once, for stable permissions
 npm run mac:build
 open build/ScreenSage.app
 ```
 
+### Why the signing identity matters
+
+macOS ties Accessibility, Microphone, Speech Recognition, and Screen Recording
+grants to the app's signature. An ad-hoc signature is identified by its cdhash,
+which changes on every build, so macOS silently treats each rebuild as a new app
+and drops the grant. `setup-signing-identity.sh` creates a local self-signed
+certificate (`ScreenSage Local Signing`) so the designated requirement stays
+`identifier "com.screensage.companion" and certificate leaf = H"..."` across
+builds, and one grant keeps working. It is a development identity only; shipping
+still needs an Apple Developer certificate, hardened runtime, and notarization.
+
+If a grant ever looks stuck, clear it and let the app re-prompt:
+
+```bash
+tccutil reset Accessibility com.screensage.companion
+```
+
 On first launch, allow ScreenSage in **System Settings → Privacy & Security → Accessibility**. If access is missing, the menu provides a direct settings button and ScreenSage reconnects after permission is granted. The first voice question also requests Microphone and Speech Recognition access; the first screen question requests Screen Recording access.
 
-Hold Control–Option from any app while speaking. A bottom-center dictation HUD shows the live transcript and microphone-responsive waveform; release the keys to transition into processing and submit the question. The menu-bar button remains available for typed questions. The app expects the local server at `http://127.0.0.1:3000`; keep `ANTHROPIC_API_KEY` on that server, never in the app bundle.
+Tap Control–Option from any app to open the compact cursor-adjacent text composer, or keep holding it to dictate. The cursor-local capsule shows live transcription beside the microphone-responsive waveform; release the keys to submit. When the model identifies a useful point, the companion follows Clicky’s quadratic Bézier flight, labels the target, pauses for three seconds, and returns.
+
+## Which model answers
+
+The app expects the local server at `http://127.0.0.1:3000` and never holds a credential itself. The server loads `.env` at startup and picks a provider:
+
+| `AI_PROVIDER` | Requirement | Notes |
+| --- | --- | --- |
+| `ollama` (default with no key) | Ollama running locally | Free, offline, no account. Needs a **vision** model, e.g. `ollama pull qwen2.5vl:7b`; on this machine `paperlens:latest` works |
+| `anthropic` (default with a key) | `ANTHROPIC_API_KEY` | Hosted Claude, faster and stronger; costs money |
+
+```bash
+AI_PROVIDER=ollama
+OLLAMA_MODEL=paperlens:latest
+OLLAMA_URL=http://127.0.0.1:11434
+```
+
+A local 9.7B vision model answers in roughly 18–23 seconds per question; Claude answers in a few seconds. Text-only models cannot be used: the server sends a screenshot with every question.

@@ -6,3 +6,4 @@ replica/clone-screens/*.png
 build/
 macos/.build/
 macos/.swiftpm/
+.aider*

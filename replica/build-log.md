@@ -11,12 +11,13 @@ Date: 2026-10-24
 | N02 | partial | Minimal 16-point cursor built; Control–Option transition test passed; 3/3 native tests passed; bundle rebuilt and signature verified | Accessibility, microphone, speech recognition, and multi-display hardware approval; live voice flow; release signing and notarization | Modifier-only push-to-talk needs an event tap plus asynchronous speech finalization without intercepting keystrokes |
 | N03 | partial | Matched the MIT reference cursor geometry, #3380FF color, glow, offset, tracking interval, spring, reactive five-bar waveform, and spinner; 3/3 tests passed; rebuilt app launched | Visual comparison against live Clicky, permission flow, and physical multi-display test | Matching the reference required reproducing its equilateral path and audio-power smoothing instead of using SF Symbols |
 | N04 | partial | Added a bottom-center dictation HUD with live transcript, reactive waveform, processing state, and actionable Accessibility recovery; 3/3 tests passed; release bundle rebuilt and signature verified | Relaunch was blocked by the execution policy, so the HUD still needs an in-app visual pass plus live microphone and permission testing | The reference repository only uses cursor-state visuals, so the larger dictation HUD is an independent Wispr-style treatment |
+| N05 | partial | Moved the companion to a +26/−18 cursor offset; replaced the bottom HUD with a cursor-local capsule; added tap-to-type/hold-to-talk Control–Option behavior, a 336×56 capsule composer, and the reference Bézier flight/rotation/scale/glow/label/dwell/return sequence; 4/4 tests passed and the signed release bundle rebuilt | The stale running process could not be stopped by the execution policy, so the rebuilt interaction still needs an in-app visual and live-permission pass | Separating a 220 ms tap from a hold avoids opening a focused text field while the modifier chord remains physically pressed |
 
 ## Verification summary
 
 - `npm run check`: TypeScript build passed; 5/5 web unit tests passed.
-- `npm run mac:test`: native Swift build passed; 3/3 coordinate and shortcut-transition tests passed.
-- `npm run mac:build`: ad-hoc signed `build/ScreenSage.app` produced; strict signature verification passed after the dictation HUD changes.
+- `npm run mac:test`: native Swift build passed; 4/4 coordinate, shortcut-transition, and Bézier-flight tests passed.
+- `npm run mac:build`: ad-hoc signed `build/ScreenSage.app` produced; strict signature verification passed after the cursor-local interaction changes.
 - `/health`: HTTP 200 with `{"ok":true}`.
 - `/`, `/app`, `/settings`, `/design`, `/app.js`, and `/styles.css`: HTTP 200.
 - `POST /api/ask` with invalid input: HTTP 400 with a safe validation message.
