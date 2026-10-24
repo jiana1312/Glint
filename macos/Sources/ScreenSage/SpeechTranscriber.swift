@@ -34,7 +34,7 @@ final class SpeechTranscriber {
 
     private(set) var isRecording = false
 
-    func start() async throws {
+    func start(onAudioPower: @escaping @MainActor @Sendable (CGFloat) -> Void) async throws {
         cancel()
         try await authorize()
         guard let recognizer, recognizer.isAvailable else {
@@ -62,6 +62,8 @@ final class SpeechTranscriber {
 
         input.installTap(onBus: 0, bufferSize: 1_024, format: format) { buffer, _ in
             request.append(buffer)
+            let level = Self.audioPower(in: buffer)
+            Task { @MainActor in onAudioPower(level) }
         }
         hasInputTap = true
 
@@ -100,6 +102,17 @@ final class SpeechTranscriber {
         continuation?.resume(returning: "")
         continuation = nil
         transcript = ""
+    }
+
+    nonisolated private static func audioPower(in buffer: AVAudioPCMBuffer) -> CGFloat {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        let count = Int(buffer.frameLength)
+        var sum: Float = 0
+        for index in 0..<count {
+            sum += samples[index] * samples[index]
+        }
+        let rootMeanSquare = sqrt(sum / Float(count))
+        return CGFloat(min(max(rootMeanSquare * 10.2, 0), 1))
     }
 
     private func authorize() async throws {

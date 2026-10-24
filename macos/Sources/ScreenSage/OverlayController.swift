@@ -14,6 +14,7 @@ final class OverlayModel: ObservableObject {
 
     @Published var cursor = NSEvent.mouseLocation
     @Published var activity: Activity = .idle
+    @Published var audioPowerLevel: CGFloat = 0
     @Published var target: OverlayTarget?
     @Published var message: String?
 }
@@ -30,7 +31,7 @@ final class OverlayController {
     func start() {
         guard cursorTimer == nil else { return }
         rebuildPanels()
-        cursorTimer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak model] _ in
+        cursorTimer = Timer.scheduledTimer(withTimeInterval: 0.016, repeats: true) { [weak model] _ in
             MainActor.assumeIsolated {
                 model?.cursor = NSEvent.mouseLocation
             }
@@ -137,66 +138,129 @@ private struct BuddyView: View {
                     .overlay(alignment: .topLeading) {
                         if let message = model.message {
                             Text(message)
-                                .font(.system(size: 14, weight: .medium, design: .rounded))
-                                .foregroundStyle(.primary)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.white)
                                 .lineLimit(5)
                                 .frame(maxWidth: 320, alignment: .leading)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(.white.opacity(0.22))
-                                }
-                                .shadow(color: .black.opacity(0.2), radius: 18, y: 8)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(Color.cursorBlue)
+                                        .shadow(color: Color.cursorBlue.opacity(0.5), radius: 6)
+                                )
                                 .fixedSize(horizontal: true, vertical: false)
-                                .offset(x: 24, y: -2)
+                                .offset(x: 18, y: 16)
                                 .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
                         }
                     }
                     .position(position)
-                    .animation(.spring(response: model.target == nil ? 0.2 : 0.7, dampingFraction: model.target == nil ? 0.6 : 0.72), value: position)
+                    .animation(
+                        .spring(
+                            response: model.target == nil ? 0.2 : 0.7,
+                            dampingFraction: model.target == nil ? 0.6 : 0.72,
+                            blendDuration: 0
+                        ),
+                        value: position
+                    )
                     .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
             }
         }
         .ignoresSafeArea()
     }
 
-    @ViewBuilder
     private var buddy: some View {
-        let blue = Color(red: 0.27, green: 0.33, blue: 0.78)
-
-        switch model.activity {
-        case .idle, .speaking:
+        ZStack {
             CursorTriangle()
-                .fill(blue)
+                .fill(Color.cursorBlue)
                 .frame(width: 16, height: 16)
                 .rotationEffect(.degrees(-35))
-                .shadow(color: blue.opacity(0.72), radius: 8)
-        case .listening:
-            Image(systemName: "waveform")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(blue)
-                .shadow(color: blue.opacity(0.72), radius: 8)
-        case .processing:
-            ProgressView()
-                .controlSize(.small)
-                .tint(blue)
-        case .failed:
+                .shadow(color: .cursorBlue, radius: 8)
+                .opacity(model.activity == .idle || model.activity == .speaking ? 1 : 0)
+                .animation(.easeIn(duration: 0.25), value: model.activity)
+
+            CursorWaveform(audioPowerLevel: model.audioPowerLevel)
+                .opacity(model.activity == .listening ? 1 : 0)
+                .animation(.easeIn(duration: 0.15), value: model.activity)
+
+            CursorSpinner()
+                .opacity(model.activity == .processing ? 1 : 0)
+                .animation(.easeIn(duration: 0.15), value: model.activity)
+
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(blue)
+                .foregroundStyle(Color.cursorBlue)
+                .opacity(model.activity == .failed ? 1 : 0)
         }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
     }
+}
+
+private extension Color {
+    static let cursorBlue = Color(red: 51 / 255, green: 128 / 255, blue: 1)
 }
 
 private struct CursorTriangle: Shape {
     func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        let size = min(rect.width, rect.height)
+        let height = size * sqrt(3) / 2
+
+        return Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.midY - height / 1.5))
+            path.addLine(to: CGPoint(x: rect.midX - size / 2, y: rect.midY + height / 3))
+            path.addLine(to: CGPoint(x: rect.midX + size / 2, y: rect.midY + height / 3))
             path.closeSubpath()
         }
+    }
+}
+
+private struct CursorWaveform: View {
+    let audioPowerLevel: CGFloat
+    private let profile: [CGFloat] = [0.4, 0.7, 1, 0.7, 0.4]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 36)) { context in
+            HStack(alignment: .center, spacing: 2) {
+                ForEach(profile.indices, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(Color.cursorBlue)
+                        .frame(width: 2, height: barHeight(index, at: context.date))
+                }
+            }
+            .shadow(color: Color.cursorBlue.opacity(0.6), radius: 6)
+            .animation(.linear(duration: 0.08), value: audioPowerLevel)
+        }
+    }
+
+    private func barHeight(_ index: Int, at date: Date) -> CGFloat {
+        let phase = CGFloat(date.timeIntervalSinceReferenceDate * 3.6) + CGFloat(index) * 0.35
+        let normalizedLevel = max(audioPowerLevel - 0.008, 0)
+        let easedLevel = pow(min(normalizedLevel * 2.85, 1), 0.76)
+        return 3 + easedLevel * 10 * profile[index] + (sin(phase) + 1) / 2 * 1.5
+    }
+}
+
+private struct CursorSpinner: View {
+    @State private var isSpinning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0.15, to: 0.85)
+            .stroke(
+                AngularGradient(
+                    colors: [Color.cursorBlue.opacity(0), Color.cursorBlue],
+                    center: .center
+                ),
+                style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+            )
+            .frame(width: 14, height: 14)
+            .rotationEffect(.degrees(isSpinning ? 360 : 0))
+            .shadow(color: Color.cursorBlue.opacity(0.6), radius: 6)
+            .onAppear {
+                withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) {
+                    isSpinning = true
+                }
+            }
     }
 }

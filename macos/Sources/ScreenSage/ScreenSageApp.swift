@@ -52,14 +52,22 @@ final class AppModel: ObservableObject {
         speaker.stopSpeaking(at: .immediate)
         overlay.model.target = nil
         overlay.model.message = nil
+        overlay.model.audioPowerLevel = 0
         overlay.model.activity = .listening
 
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await transcriber.start()
+                try await transcriber.start { [weak self] level in
+                    guard let self else { return }
+                    overlay.model.audioPowerLevel = max(
+                        level,
+                        overlay.model.audioPowerLevel * 0.72
+                    )
+                }
                 guard hotKeyHeld else {
                     _ = await transcriber.stop()
+                    overlay.model.audioPowerLevel = 0
                     isWorking = false
                     status = "Ready"
                     overlay.model.activity = .idle
@@ -81,6 +89,7 @@ final class AppModel: ObservableObject {
             status = "Transcribing…"
             overlay.model.activity = .processing
             let question = await transcriber.stop()
+            overlay.model.audioPowerLevel = 0
             guard !question.isEmpty else {
                 show(error: "ScreenSage did not hear a question. Hold Control–Option while you speak.")
                 return
@@ -132,6 +141,7 @@ final class AppModel: ObservableObject {
 
     private func show(error: String) {
         status = "Needs attention"
+        overlay.model.audioPowerLevel = 0
         overlay.showMessage(error, activity: .failed, for: .seconds(7))
         isWorking = false
     }
