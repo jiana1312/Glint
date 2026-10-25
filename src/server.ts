@@ -150,8 +150,11 @@ async function askOllama(
         // Keep the model resident between questions; the default idle unload
         // made every other question pay a ~53s cold start.
         keep_alive: "24h",
-        // Leave room for a deeper explanation only when the question asks for one.
-        options: { temperature: 0.2, num_predict: 640 },
+        // Leave room for a deeper explanation only when the question asks
+        // for one. Kept tight because generation is the slow half of every
+        // request on a throttled laptop GPU: at ~3 tok/s a 640-token ceiling
+        // alone could mean a 3+ minute wait for a one-sentence answer.
+        options: { temperature: 0.2, num_predict: 320 },
         messages: [
           {
             role: "system",
