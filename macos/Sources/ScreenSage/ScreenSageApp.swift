@@ -394,7 +394,8 @@ final class AppModel: ObservableObject {
         overlay.model.message = nil
 
         // Input capture stops the moment the question is submitted; the
-        // drawn circle stays on screen until the answer arrives.
+        // drawn circle has already faded out on its own by now, but its
+        // path data is kept here so the close-up targets what was circled.
         overlay.stopDrawCapture()
 
         do {

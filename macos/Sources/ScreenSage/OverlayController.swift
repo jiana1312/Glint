@@ -72,6 +72,9 @@ final class OverlayModel: ObservableObject {
     /// pointer during an active interaction, oldest first.
     @Published var drawnPath: [CGPoint] = []
     @Published var isDrawingPath = false
+    /// 1 while the drawn circle should be visible, animating to 0 when it
+    /// fades away on its own the way a marker stroke lifts off the screen.
+    @Published var drawnPathOpacity: Double = 1
 }
 
 @MainActor
@@ -85,6 +88,7 @@ final class OverlayController {
     private var panels: [NSPanel] = []
     private var cursorTimer: Timer?
     private var clearTask: Task<Void, Never>?
+    private var strokeFadeTask: Task<Void, Never>?
     private var screenObserver: NSObjectProtocol?
     private var captureEnabled = false
     private var drawScreenFrame: CGRect?
@@ -109,6 +113,7 @@ final class OverlayController {
 
     func stop() {
         clearTask?.cancel()
+        strokeFadeTask?.cancel()
         cursorTimer?.invalidate()
         cursorTimer = nil
         captureEnabled = false
@@ -128,14 +133,17 @@ final class OverlayController {
     func beginDrawSession(on screenFrame: CGRect) {
         drawScreenFrame = screenFrame
         captureEnabled = true
+        strokeFadeTask?.cancel()
         model.drawnPath = []
         model.isDrawingPath = false
+        model.drawnPathOpacity = 1
         applyCaptureState()
     }
 
     /// Stops recording pointer input — called as soon as a question is
-    /// submitted or an interaction is cancelled. The drawn circle itself
-    /// stays visible until the answer arrives.
+    /// submitted or an interaction is cancelled. The drawn circle fades out
+    /// on its own shortly after the stroke ends; its path data is kept until
+    /// the answer arrives so the close-up stays accurate.
     func stopDrawCapture() {
         captureEnabled = false
         drawScreenFrame = nil
@@ -157,6 +165,8 @@ final class OverlayController {
         switch phase {
         case .started:
             guard let frame = drawScreenFrame, frame.contains(point) else { return }
+            strokeFadeTask?.cancel()
+            model.drawnPathOpacity = 1
             model.drawnPath = [point]
             model.isDrawingPath = true
         case .moved:
@@ -170,6 +180,25 @@ final class OverlayController {
             // A plain click is not a circle: drop it and keep the frozen focus.
             if model.drawnPath.count < 4 || drawnPathLength(model.drawnPath) < 80 {
                 model.drawnPath = []
+                return
+            }
+            // Like Clicky's marker, the circle lifts off the screen on its
+            // own after a beat. The path data survives until the question is
+            // submitted so the close-up still captures the circled area.
+            scheduleStrokeFade()
+        }
+    }
+
+    /// Fades the drawn circle out shortly after the stroke ends, the way a
+    /// temporary marker annotation lifts off the screen in Clicky. The path
+    /// itself is kept; only its visibility animates away.
+    private func scheduleStrokeFade() {
+        strokeFadeTask?.cancel()
+        strokeFadeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.4))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.5)) {
+                self?.model.drawnPathOpacity = 0
             }
         }
     }
@@ -182,8 +211,10 @@ final class OverlayController {
 
     func showMessage(_ message: String, activity: OverlayModel.Activity, for duration: Duration = .seconds(4)) {
         clearTask?.cancel()
+        strokeFadeTask?.cancel()
         model.focusLocation = nil
         model.drawnPath = []
+        model.drawnPathOpacity = 1
         model.target = nil
         model.message = message
         model.activity = activity
@@ -198,8 +229,10 @@ final class OverlayController {
     func dismissResponse() {
         clearTask?.cancel()
         clearTask = nil
+        strokeFadeTask?.cancel()
         model.focusLocation = nil
         model.drawnPath = []
+        model.drawnPathOpacity = 1
         model.target = nil
         model.message = nil
         model.activity = .idle
@@ -210,9 +243,11 @@ final class OverlayController {
     }
 
     func clearFocus() {
+        strokeFadeTask?.cancel()
         model.focusLocation = nil
         model.drawnPath = []
         model.isDrawingPath = false
+        model.drawnPathOpacity = 1
     }
 
     func point(
@@ -223,8 +258,10 @@ final class OverlayController {
         answer: String
     ) {
         clearTask?.cancel()
+        strokeFadeTask?.cancel()
         model.focusLocation = nil
         model.drawnPath = []
+        model.drawnPathOpacity = 1
         model.message = nil
         model.activity = .idle
         model.target = OverlayTarget(
@@ -448,6 +485,7 @@ private struct BuddyView: View {
                 if !model.drawnPath.isEmpty,
                    model.drawnPath.contains(where: { screenFrame.contains($0) }) {
                     DrawnPathView(points: model.drawnPath.map(localPoint))
+                        .opacity(model.drawnPathOpacity)
                 }
 
                 if let focus = focusPosition, model.drawnPath.isEmpty {
@@ -706,11 +744,11 @@ private struct FocusReticle: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-}
-
-/// The circle the person drew with the pointer, rendered as a marker stroke:
-/// a translucent fill marks the enclosed area, a white underlay keeps it
-/// legible on any background, and the blue line glows like the rest of Glint.
+}    /// The circle the person drew with the pointer, rendered as a marker stroke:
+    /// a translucent fill marks the enclosed area, a white underlay keeps it
+    /// legible on any background, and the blue line glows like the rest of Glint.
+    /// Like a temporary marker annotation, it fades away on its own shortly
+    /// after the stroke ends while the path data is kept for the close-up.
 private struct DrawnPathView: View {
     let points: [CGPoint]
 

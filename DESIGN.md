@@ -75,7 +75,7 @@ Fn–Option is treated as a chord with two paths:
 An Fn–Option interaction follows this sequence:
 
 1. Freeze the pointer location, mark it with a circular reticle, begin refreshing a local frame from that display, and let the overlay take pointer events on that display so drawing never reaches the app underneath.
-2. Let the person type or dictate a question while screen reading remains active and anchored to the selected display. Dragging the pointer draws a hand-drawn circle that stays on screen for the rest of the interaction; the menu bar, Dock, and other displays keep receiving normal events.
+2. Let the person type or dictate a question while screen reading remains active and anchored to the selected display. Dragging the pointer draws a hand-drawn circle that fades away on its own shortly after the stroke ends (the way Clicky's temporary marker annotations lift off the screen), while its path data is kept through submission so the close-up still targets the circled area; the menu bar, Dock, and other displays keep receiving normal events.
 3. Stop screen reading on submission or cancellation.
 4. Send the question, the newest compressed JPEG frame, the normalized selected point (the centre of the drawn circle when one exists), and an optional high-resolution close-up of the circled region to the local server.
 5. Decode the explanation and optional normalized target point.
