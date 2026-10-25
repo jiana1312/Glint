@@ -21,6 +21,22 @@ func navigationBezierPoint(from start: CGPoint, to end: CGPoint, progress: CGFlo
     )
 }
 
+enum FloatingOverlayPlacement: Equatable {
+    case belowRight
+    case belowLeft
+    case aboveRight
+    case aboveLeft
+}
+
+func floatingOverlayPlacement(at point: CGPoint, in size: CGSize) -> FloatingOverlayPlacement {
+    switch (point.x < size.width / 2, point.y < size.height / 2) {
+    case (true, true): .belowRight
+    case (false, true): .belowLeft
+    case (true, false): .aboveRight
+    case (false, false): .aboveLeft
+    }
+}
+
 private func navigationTangentAngle(from start: CGPoint, to end: CGPoint, progress: CGFloat) -> Double {
     let linear = min(max(progress, 0), 1)
     let t = linear * linear * (3 - 2 * linear)
@@ -197,9 +213,44 @@ private struct BuddyView: View {
         navigationPhase == .following ? -35 : flightRotation
     }
 
-    private var bubbleText: String? {
-        if !navigationText.isEmpty { return navigationText }
+    private var responseTitle: String? {
+        navigationText.isEmpty ? nil : navigationText
+    }
+
+    private var responseMessage: String? {
+        if !navigationText.isEmpty { return model.target?.answer }
         return model.message
+    }
+
+    private var floatingPlacement: FloatingOverlayPlacement {
+        floatingOverlayPlacement(at: displayPosition, in: screenFrame.size)
+    }
+
+    private var floatingContentAlignment: Alignment {
+        switch floatingPlacement {
+        case .belowRight: .topLeading
+        case .belowLeft: .topTrailing
+        case .aboveRight: .bottomLeading
+        case .aboveLeft: .bottomTrailing
+        }
+    }
+
+    private var floatingContentOffset: CGSize {
+        switch floatingPlacement {
+        case .belowRight: CGSize(width: 22, height: 18)
+        case .belowLeft: CGSize(width: -22, height: 18)
+        case .aboveRight: CGSize(width: 22, height: -18)
+        case .aboveLeft: CGSize(width: -22, height: -18)
+        }
+    }
+
+    private var transitionAnchor: UnitPoint {
+        switch floatingPlacement {
+        case .belowRight: .topLeading
+        case .belowLeft: .topTrailing
+        case .aboveRight: .bottomLeading
+        case .aboveLeft: .bottomTrailing
+        }
     }
 
     var body: some View {
@@ -211,35 +262,29 @@ private struct BuddyView: View {
                     }
 
                     buddy
-                        .overlay(alignment: .topLeading) {
-                            if let bubbleText {
-                                Text(bubbleText)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(5)
-                                    .frame(maxWidth: 320, alignment: .leading)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(Color.cursorBlue)
-                                            .shadow(color: Color.cursorBlue.opacity(0.5), radius: 6)
-                                    )
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .offset(x: 18, y: 16)
-                                    .scaleEffect(navigationText.isEmpty ? 1 : 0.9 + navigationLabelOpacity * 0.1, anchor: .topLeading)
-                                    .opacity(navigationText.isEmpty ? 1 : navigationLabelOpacity)
-                                    .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
+                        .overlay(alignment: floatingContentAlignment) {
+                            if let responseMessage, !responseMessage.isEmpty {
+                                ResponseCard(
+                                    title: responseTitle,
+                                    message: responseMessage,
+                                    isError: model.activity == .failed
+                                )
+                                .offset(floatingContentOffset)
+                                .scaleEffect(
+                                    navigationText.isEmpty ? 1 : 0.94 + navigationLabelOpacity * 0.06,
+                                    anchor: transitionAnchor
+                                )
+                                .opacity(navigationText.isEmpty ? 1 : navigationLabelOpacity)
+                                .transition(.scale(scale: 0.92, anchor: transitionAnchor).combined(with: .opacity))
                             }
 
                             if isPromptActivity {
                                 DictationHUD(
                                     activity: model.activity,
-                                    audioPowerLevel: model.audioPowerLevel,
-                                    text: model.dictationText
+                                    audioPowerLevel: model.audioPowerLevel
                                 )
-                                .offset(x: 20, y: 14)
-                                .transition(.scale(scale: 0.88, anchor: .topLeading).combined(with: .opacity))
+                                .offset(floatingContentOffset)
+                                .transition(.scale(scale: 0.92, anchor: transitionAnchor).combined(with: .opacity))
                             }
                         }
                         .position(displayPosition)
@@ -351,10 +396,6 @@ private struct BuddyView: View {
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(28))
-            }
-
-            if !target.answer.isEmpty {
-                navigationText += "\n\(target.answer)"
             }
 
             do {
@@ -476,74 +517,127 @@ private struct GuidanceDrawing: View {
     }
 }
 
+private struct ResponseCard: View {
+    let title: String?
+    let message: String
+    let isError: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.sm) {
+            if let title, !title.isEmpty {
+                HStack(spacing: DS.Spacing.sm) {
+                    Image(systemName: "scope")
+                    Text(title)
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(DS.Colors.accentText)
+            } else if isError {
+                HStack(spacing: DS.Spacing.sm) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                    Text("Couldn’t answer")
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(DS.Colors.destructiveText)
+            }
+
+            Text(message)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(DS.Colors.textPrimary)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: 316, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
+                .fill(DS.Colors.surface1.opacity(0.97))
+                .overlay {
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
+                        .stroke(DS.Colors.borderSubtle.opacity(0.8), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+        )
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct DictationHUD: View {
     let activity: OverlayModel.Activity
     let audioPowerLevel: CGFloat
-    let text: String
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: DS.Spacing.sm) {
             Group {
                 if activity == .armed {
                     Image(systemName: "keyboard")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.cursorBlue)
+                        .foregroundStyle(DS.Colors.accentText)
                 } else if activity == .listening {
                     CursorWaveform(audioPowerLevel: audioPowerLevel)
                 } else {
                     CursorSpinner()
                 }
             }
-            .frame(width: 24, height: 24)
-            .background(Color.cursorBlue.opacity(0.14), in: Circle())
+            .frame(width: 26, height: 26)
+            .background(DS.Colors.accent.opacity(0.16), in: Circle())
 
-            Text(displayText)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white.opacity(0.84))
-                .lineLimit(1)
-                .truncationMode(.head)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DS.Colors.textPrimary)
 
-            if activity == .listening {
-                Text("release")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.44))
+                Text(detail)
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundStyle(DS.Colors.textSecondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 8)
-        .frame(width: 248, height: 42)
+        .padding(.horizontal, 10)
+        .frame(width: 248, height: 48)
         .background(
-            Capsule()
-                .fill(Color.black.opacity(0.9))
+            RoundedRectangle(cornerRadius: DS.CornerRadius.extraLarge, style: .continuous)
+                .fill(DS.Colors.surface1.opacity(0.97))
                 .overlay {
-                    Capsule().stroke(.white.opacity(0.12), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.extraLarge, style: .continuous)
+                        .stroke(DS.Colors.borderSubtle.opacity(0.8), lineWidth: 1)
                 }
-                .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
+                .shadow(color: .black.opacity(0.34), radius: 16, y: 7)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
     }
 
-    private var displayText: String {
-        if !text.isEmpty { return text }
+    private var title: String {
         switch activity {
         case .armed:
-            return "Tap to type · hold to talk"
+            return "Keep holding to speak"
         case .listening:
-            return "Listening…"
+            return "Listening"
         default:
-            return "Working…"
+            return "Reading this screen"
+        }
+    }
+
+    private var detail: String {
+        switch activity {
+        case .armed:
+            return "Release now to type"
+        case .listening:
+            return "Release to ask"
+        default:
+            return "Preparing your answer…"
         }
     }
 
     private var accessibilityText: String {
         switch activity {
         case .armed:
-            return "Tap Control Option to type, or keep holding to speak"
+            return "Release Control Option to type, or keep holding to speak"
         case .listening:
-            return "Listening for your question"
+            return "Listening. Release Control Option to ask"
         default:
-            return "Processing your question"
+            return "Reading this screen and preparing your answer"
         }
     }
 }

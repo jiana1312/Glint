@@ -31,7 +31,7 @@ tccutil reset ListenEvent com.screensage.companion
 
 On first launch, allow ScreenSage in **System Settings → Privacy & Security → Input Monitoring**. That is the permission macOS requires for the global Control–Option shortcut; Accessibility is not required. The menu keeps all four permission states current and attaches the shortcut as soon as Input Monitoring is granted.
 
-Tap Control–Option from any app to open the compact cursor-adjacent text composer, or keep holding it to dictate. The cursor-local capsule shows live transcription beside the microphone-responsive waveform; release the keys to submit. When the model identifies a useful point, the companion draws a path and target ring, follows Clicky’s quadratic Bézier flight, shows the label and complete teaching answer, then returns.
+Tap Control–Option from any app to open the compact cursor-adjacent text composer, or keep holding it to dictate. The cursor companion becomes a microphone-responsive waveform while listening; release the keys to submit. While Glint works, the cursor becomes a calm progress indicator, then the complete answer appears in a readable card that automatically opens away from nearby screen edges. When the model identifies a useful point, the companion draws a path and target ring, follows the quadratic Bézier flight, shows the target label and complete teaching answer, then returns.
 
 The app menu's **Speak responses** toggle is off by default and persists your choice. This is application-level consent rather than a macOS privacy grant because ordinary speech synthesis has no TCC permission prompt. Visual guidance remains complete when spoken output is off.
 

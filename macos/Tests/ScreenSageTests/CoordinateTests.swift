@@ -31,6 +31,15 @@ import Testing
     #expect(!shouldSpeakResponse("  \n", whenAllowed: true))
 }
 
+@Test func placesFloatingUIAwayFromScreenEdges() {
+    let size = CGSize(width: 1_000, height: 800)
+
+    #expect(floatingOverlayPlacement(at: CGPoint(x: 100, y: 100), in: size) == .belowRight)
+    #expect(floatingOverlayPlacement(at: CGPoint(x: 900, y: 100), in: size) == .belowLeft)
+    #expect(floatingOverlayPlacement(at: CGPoint(x: 100, y: 700), in: size) == .aboveRight)
+    #expect(floatingOverlayPlacement(at: CGPoint(x: 900, y: 700), in: size) == .aboveLeft)
+}
+
 @Test func followsReferenceNavigationArcAndTiming() {
     let start = CGPoint(x: 0, y: 0)
     let end = CGPoint(x: 100, y: 0)

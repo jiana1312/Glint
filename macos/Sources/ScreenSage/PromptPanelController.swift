@@ -11,7 +11,7 @@ final class PromptPanelController {
     }
 
     func show() {
-        let size = CGSize(width: 336, height: 56)
+        let size = CGSize(width: 392, height: 64)
         let cursor = NSEvent.mouseLocation
         let screen = screenContaining(cursor)
         let visible = screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
@@ -65,45 +65,49 @@ private struct PromptView: View {
     private var trimmed: String { question.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles")
+        HStack(spacing: DS.Spacing.md) {
+            Image(systemName: "text.bubble.fill")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color(red: 51 / 255, green: 128 / 255, blue: 1))
+                .foregroundStyle(DS.Colors.accentText)
                 .frame(width: 32, height: 32)
-                .background(.white.opacity(0.08), in: Circle())
+                .background(DS.Colors.accent.opacity(0.16), in: Circle())
 
-            TextField("Ask about this screen…", text: $question)
+            TextField("Ask about anything on this screen", text: $question)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(DS.Colors.textPrimary)
                 .focused($focused)
                 .onSubmit(submit)
                 .accessibilityLabel("Question about the screen")
 
             Button(action: submit) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
-                    .background(
-                        trimmed.isEmpty
-                            ? Color.white.opacity(0.1)
-                            : Color(red: 51 / 255, green: 128 / 255, blue: 1),
-                        in: Circle()
-                    )
+                HStack(spacing: DS.Spacing.xs) {
+                    Text("Ask")
+                    Image(systemName: "arrow.up")
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(trimmed.isEmpty ? DS.Colors.disabledText : DS.Colors.textOnAccent)
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background(
+                    trimmed.isEmpty ? DS.Colors.disabledBackground : DS.Colors.accent,
+                    in: RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                )
             }
             .buttonStyle(.plain)
             .disabled(trimmed.isEmpty)
             .accessibilityLabel("Ask")
         }
-        .padding(.horizontal, 10)
-        .frame(width: 336, height: 56)
+        .padding(.horizontal, DS.Spacing.md)
+        .frame(width: 392, height: 64)
         .background(
-            Capsule()
-                .fill(Color.black.opacity(0.9))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(DS.Colors.surface1.opacity(0.97))
                 .overlay {
-                    Capsule().stroke(.white.opacity(0.14), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(DS.Colors.borderStrong.opacity(0.8), lineWidth: 1)
                 }
+                .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
         )
         .onAppear { focused = true }
         .onExitCommand(perform: onCancel)
