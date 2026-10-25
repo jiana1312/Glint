@@ -469,7 +469,7 @@ private struct CompanionMenu: View {
     @ViewBuilder
     private var permissionsCopySection: some View {
         if model.allPermissionsGranted {
-            Text("Hold Control+Option to talk.")
+            Text("Tap Control+Option to type · hold to speak.")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(DS.Colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -478,7 +478,7 @@ private struct CompanionMenu: View {
                 Text("Permissions needed")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(DS.Colors.textSecondary)
-                Text("Grant all four below, then hold Control+Option to talk.")
+                Text("Grant all four below, then tap to type or hold to speak.")
                     .font(.system(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
             }
