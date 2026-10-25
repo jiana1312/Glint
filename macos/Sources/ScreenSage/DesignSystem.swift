@@ -60,57 +60,26 @@ enum DS {
     }
 }
 
-/// Primary call-to-action: capsule fill, white label, gentle hover lift.
-struct DSPrimaryButtonStyle: ButtonStyle {
-    var isFullWidth: Bool = true
-    @State private var isHovered = false
+private final class PointerCursorNSView: NSView {
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundColor(DS.Colors.textOnAccent)
-            .frame(maxWidth: isFullWidth ? .infinity : nil)
-            .padding(.vertical, 10)
-            .padding(.horizontal, isFullWidth ? 0 : 16)
-            .background(
-                Capsule().fill(
-                    configuration.isPressed
-                        ? DS.Colors.accentHover
-                        : isHovered ? DS.Colors.accentHover : DS.Colors.accent
-                )
-            )
-            .shadow(
-                color: DS.Colors.accent.opacity(isHovered ? 0.28 : 0),
-                radius: isHovered ? 12 : 0
-            )
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: DS.Animation.fast), value: configuration.isPressed)
-            .animation(.easeOut(duration: DS.Animation.fast), value: isHovered)
-            .onHover { hovering in
-                isHovered = hovering
-                if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-            }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct PointerCursorView: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { PointerCursorNSView() }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        nsView.window?.invalidateCursorRects(for: nsView)
     }
 }
 
-/// Low-emphasis footer action: text only, no fill at rest.
-struct DSTextButtonStyle: ButtonStyle {
-    var fontSize: CGFloat = 12
-    @State private var isHovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: fontSize, weight: .medium))
-            .foregroundColor(
-                configuration.isPressed || isHovered
-                    ? DS.Colors.textPrimary
-                    : DS.Colors.textTertiary
-            )
-            .animation(.easeOut(duration: DS.Animation.fast), value: isHovered)
-            .onHover { hovering in
-                isHovered = hovering
-                if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-            }
+extension View {
+    func pointerCursor() -> some View {
+        overlay(PointerCursorView())
     }
 }
 

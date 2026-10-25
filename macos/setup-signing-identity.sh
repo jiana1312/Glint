@@ -1,10 +1,10 @@
 #!/bin/zsh
 # Creates a local, self-signed code-signing identity for ScreenSage.
 #
-# Why: macOS ties Accessibility/Microphone/Screen Recording grants to the app's
-# signature. An ad-hoc signature is identified by its cdhash, which changes on
-# every rebuild, so the grant is silently invalidated each time. Signing with a
-# stable certificate keeps the TCC requirement identical across builds.
+# Why: macOS ties Input Monitoring, Microphone, Speech Recognition, and Screen
+# Recording grants to the app's signature. An ad-hoc signature is identified by
+# its cdhash, which changes on every rebuild, so the grant is silently invalidated
+# each time. Signing with a stable certificate keeps the TCC requirement identical.
 #
 # This is a local development identity only. It is not trusted by Gatekeeper
 # and is not a substitute for an Apple Developer certificate before distribution.

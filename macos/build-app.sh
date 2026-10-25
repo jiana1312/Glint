@@ -14,9 +14,9 @@ mkdir -p "$APP/Contents/MacOS"
 cp "$PACKAGE/.build/release/ScreenSage" "$APP/Contents/MacOS/ScreenSage"
 cp "$PACKAGE/Resources/Info.plist" "$APP/Contents/Info.plist"
 
-# A stable signature keeps the Accessibility / Microphone / Screen Recording
-# grants valid across rebuilds. Ad-hoc falls back to a new cdhash each build,
-# which macOS treats as a different app and silently un-approves.
+# A stable signature keeps Input Monitoring, Microphone, Speech Recognition, and
+# Screen Recording grants valid across rebuilds. Ad-hoc falls back to a new cdhash
+# each build, which macOS treats as a different app and silently un-approves.
 # The local identity is self-signed, so it is not in the "valid" (-v) list;
 # look it up in its own keychain instead.
 if security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "$IDENTITY"; then

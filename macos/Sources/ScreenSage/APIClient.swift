@@ -38,7 +38,7 @@ struct APIClient {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.timeoutInterval = 90
+        request.timeoutInterval = 190
         request.httpBody = try JSONEncoder().encode(AskRequest(
             question: question,
             image: "data:image/jpeg;base64,\(jpeg.base64EncodedString())"

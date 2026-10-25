@@ -14,7 +14,7 @@ open build/ScreenSage.app
 
 ### Why the signing identity matters
 
-macOS ties Accessibility, Microphone, Speech Recognition, and Screen Recording
+macOS ties Input Monitoring, Microphone, Speech Recognition, and Screen Recording
 grants to the app's signature. An ad-hoc signature is identified by its cdhash,
 which changes on every build, so macOS silently treats each rebuild as a new app
 and drops the grant. `setup-signing-identity.sh` creates a local self-signed
@@ -26,10 +26,10 @@ still needs an Apple Developer certificate, hardened runtime, and notarization.
 If a grant ever looks stuck, clear it and let the app re-prompt:
 
 ```bash
-tccutil reset Accessibility com.screensage.companion
+tccutil reset ListenEvent com.screensage.companion
 ```
 
-On first launch, allow ScreenSage in **System Settings → Privacy & Security → Accessibility**. If access is missing, the menu provides a direct settings button and ScreenSage reconnects after permission is granted. The first voice question also requests Microphone and Speech Recognition access; the first screen question requests Screen Recording access.
+On first launch, allow ScreenSage in **System Settings → Privacy & Security → Input Monitoring**. That is the permission macOS requires for the global Control–Option shortcut; Accessibility is not required. The menu keeps all four permission states current and attaches the shortcut as soon as Input Monitoring is granted.
 
 Tap Control–Option from any app to open the compact cursor-adjacent text composer, or keep holding it to dictate. The cursor-local capsule shows live transcription beside the microphone-responsive waveform; release the keys to submit. When the model identifies a useful point, the companion follows Clicky’s quadratic Bézier flight, labels the target, pauses for three seconds, and returns.
 
@@ -48,4 +48,4 @@ OLLAMA_MODEL=paperlens:latest
 OLLAMA_URL=http://127.0.0.1:11434
 ```
 
-A local 9.7B vision model answers in roughly 18–23 seconds per question; Claude answers in a few seconds. Text-only models cannot be used: the server sends a screenshot with every question.
+A local 9.7B vision model answers in roughly 9–12 seconds per question (the server disables the model's reasoning mode, keeps it resident with `keep_alive`, caps the answer at 320 tokens, and warms it at boot); Claude answers in a few seconds. Latency scales almost entirely with decode speed — on Low Power Mode or a nearly dead battery the same question can take several times longer. Text-only models cannot be used: the server sends a screenshot with every question.

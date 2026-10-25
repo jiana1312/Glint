@@ -24,6 +24,7 @@ final class GlobalHotKey {
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private(set) var isPressed = false
+    var isRegistered: Bool { eventTap != nil || globalMonitor != nil }
 
     private let onPressed: () -> Void
     private let onReleased: () -> Void
@@ -103,8 +104,7 @@ final class GlobalHotKey {
 
         let matching: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .keyUp]
 
-        // Events delivered to other apps. Requires Accessibility, which this
-        // app already asks for at launch.
+        // Events delivered to other apps require Input Monitoring.
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: matching) { [weak self] event in
             MainActor.assumeIsolated {
                 self?.handle(flags: event.cgEvent?.flags ?? [])

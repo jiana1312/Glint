@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import AVFoundation
 import Combine
 import os
@@ -12,10 +11,12 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var isWorking = false
     @Published private(set) var status = "Ready"
-    @Published private(set) var needsAccessibility = false
+    @Published private(set) var inputMonitoringGranted = false
     @Published private(set) var micGranted = false
     @Published private(set) var speechGranted = false
     @Published private(set) var screenGranted = false
+    @Published private(set) var serverModel: String?
+    @Published private(set) var serverReady: Bool?
 
     let overlay = OverlayController()
     private lazy var prompt = PromptPanelController { [weak self] question in
@@ -35,49 +36,73 @@ final class AppModel: ObservableObject {
 
     func start() {
         overlay.start()
-        refreshAccessibility(promptIfNeeded: true)
-        refreshPermissionFlags()
-        watchAccessibility()
+        refreshPermissions()
+        watchPermissions()
+        refreshServerModel()
     }
 
     var allPermissionsGranted: Bool {
-        !needsAccessibility && micGranted && speechGranted && screenGranted
+        inputMonitoringGranted && micGranted && speechGranted && screenGranted
     }
 
     var statusLabel: String {
-        if needsAccessibility { return "Setup" }
+        if !allPermissionsGranted { return "Setup" }
+        if serverReady == false { return "Model offline" }
         switch overlay.model.activity {
         case .listening: return "Listening"
         case .processing: return "Processing"
         case .speaking: return "Responding"
-        default: return isWorking ? "Working" : "Ready"
+        default: return "Ready"
         }
     }
 
     var statusDotColor: Color {
-        if needsAccessibility { return DS.Colors.warning }
+        if !allPermissionsGranted { return DS.Colors.textTertiary }
         switch overlay.model.activity {
-        case .listening, .processing: return DS.Colors.blue400
+        case .listening, .processing, .speaking: return DS.Colors.blue400
         case .failed: return DS.Colors.destructive
         default: return DS.Colors.success
         }
     }
 
-    var permissionSummary: String {
-        allPermissionsGranted
-            ? "Hold Control–Option to talk."
-            : "Grant the permissions below to start."
+    private struct ServerHealth: Decodable {
+        let ok: Bool
+        let model: String?
+    }
+
+    func refreshServerModel() {
+        guard let url = URL(string: "http://127.0.0.1:3000/health") else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 3
+        Task { [weak self] in
+            do {
+                let (data, _) = try await URLSession.shared.data(for: request)
+                let health = try JSONDecoder().decode(ServerHealth.self, from: data)
+                self?.serverModel = health.model
+                self?.serverReady = health.ok
+            } catch {
+                self?.serverModel = nil
+                self?.serverReady = false
+            }
+        }
     }
 
     private func refreshPermissionFlags() {
+        inputMonitoringGranted = CGPreflightListenEventAccess()
         micGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         speechGranted = SFSpeechRecognizer.authorizationStatus() == .authorized
         screenGranted = CGPreflightScreenCaptureAccess()
     }
 
     func refreshPermissions() {
-        refreshAccessibility()
         refreshPermissionFlags()
+        if inputMonitoringGranted {
+            if !hotKey.isRegistered, !hotKey.register() {
+                status = "Restart to activate Control–Option"
+            }
+        } else if hotKey.isRegistered {
+            hotKey.unregister()
+        }
     }
 
     func requestMicrophone() {
@@ -101,15 +126,9 @@ final class AppModel: ObservableObject {
     }
 
     func requestScreenRecording() {
-        if CGPreflightScreenCaptureAccess() {
-            openSettings("Privacy_ScreenCapture")
-            return
-        }
-        _ = CGRequestScreenCaptureAccess()
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(700))
-            refreshPermissionFlags()
-        }
+        let granted = CGRequestScreenCaptureAccess()
+        refreshPermissionFlags()
+        if !granted { openSettings("Privacy_ScreenCapture") }
     }
 
     func openSettings(_ pane: String) {
@@ -119,32 +138,23 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    /// Accessory apps rarely receive `applicationDidBecomeActive` after the
-    /// person switches to System Settings, so poll while permission is missing
-    /// and install the hot key as soon as the toggle flips on.
-    private func watchAccessibility() {
+    /// Menu bar apps do not reliably become active after System Settings closes,
+    /// so keep all four displayed permission states in sync.
+    private func watchPermissions() {
         permissionTask?.cancel()
         permissionTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
-                self.refreshPermissionFlags()
-                guard self.needsAccessibility else {
-                    // Permission dropped (revoked) or we were never blocked.
-                    if !AXIsProcessTrusted() {
-                        self.refreshPermissions()
-                    }
-                    continue
-                }
-                guard AXIsProcessTrusted() else { continue }
+                let hadInputMonitoring = self.inputMonitoringGranted
                 self.refreshPermissions()
-                guard !self.needsAccessibility else { continue }
-                self.overlay.showMessage(
-                    "Accessibility enabled. Tap or hold Control–Option.",
-                    activity: .idle,
-                    for: .seconds(5)
-                )
-                return
+                if !hadInputMonitoring, self.inputMonitoringGranted {
+                    self.overlay.showMessage(
+                        "Input Monitoring enabled. Tap or hold Control–Option.",
+                        activity: .idle,
+                        for: .seconds(5)
+                    )
+                }
             }
         }
     }
@@ -158,69 +168,18 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func refreshAccessibility(promptIfNeeded: Bool = false) {
-        let trusted: Bool
-        if promptIfNeeded {
-            trusted = AXIsProcessTrustedWithOptions(
-                ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-            )
-        } else {
-            trusted = AXIsProcessTrusted()
-        }
-
-        guard trusted else {
-            Self.logger.notice("accessibility trusted=false prompt=\(promptIfNeeded)")
-            needsAccessibility = true
-            status = "Accessibility permission required"
-            if promptIfNeeded {
-                overlay.showMessage(
-                    "Enable ScreenSage in Privacy & Security › Accessibility.",
-                    activity: .failed,
-                    for: .seconds(8)
-                )
-            }
-            return
-        }
-
-        guard hotKey.register() else {
-            Self.logger.notice("accessibility trusted=true but hot key registration failed")
-            // Permission is on, but macOS still refuses the event tap for this
-            // build (ad-hoc signatures change on every rebuild, so a previous
-            // grant may belong to an older binary).
-            needsAccessibility = true
-            status = "Restart to activate Control–Option"
-            if promptIfNeeded {
-                overlay.showMessage(
-                    "Permission is on. Restart ScreenSage to attach the hot key.",
-                    activity: .failed,
-                    for: .seconds(8)
-                )
-            }
-            return
-        }
-
-        if needsAccessibility {
-            Self.logger.notice("accessibility trusted=true, hot key attached")
-        }
-        needsAccessibility = false
-        if !isWorking { status = "Ready" }
+    func requestInputMonitoring() {
+        let granted = CGRequestListenEventAccess()
+        refreshPermissions()
+        if !granted { openInputMonitoringSettings() }
     }
 
-    /// Ask macOS to (re)register this build for Accessibility and open the pane.
-    /// A grant is tied to the exact signed build, so this is what refreshes the
-    /// entry after a rebuild replaced the binary.
-    func requestAccessibility() {
-        _ = AXIsProcessTrustedWithOptions(
-            ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        )
-        openAccessibilitySettings()
+    func revealAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
-    func openAccessibilitySettings() {
-        guard let url = URL(
-            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        ) else { return }
-        NSWorkspace.shared.open(url)
+    func openInputMonitoringSettings() {
+        openSettings("Privacy_ListenEvent")
     }
 
     func stop() {
@@ -338,11 +297,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func askAboutScreen() {
-        guard !isWorking else { return }
-        prompt.show()
-    }
-
     private func ask(_ question: String) async {
         guard !isWorking else { return }
         let cursor = NSEvent.mouseLocation
@@ -421,60 +375,52 @@ struct ScreenSageApp: App {
 
 private struct CompanionMenu: View {
     @ObservedObject var model: AppModel
+    @State private var panelWindow: NSWindow?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            divider
-
-            Text(model.permissionSummary)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(DS.Colors.textSecondary)
-                .padding(.top, 14)
+            panelHeader
+            Divider()
+                .background(DS.Colors.borderSubtle)
                 .padding(.horizontal, 16)
 
-            permissions
-                .padding(.top, 12)
-                .padding(.horizontal, 16)
-
-            shortcutCard
-                .padding(.top, 12)
-                .padding(.horizontal, 16)
-
-            Button {
-                model.askAboutScreen()
-            } label: {
-                Label(
-                    model.isWorking ? "Reading screen…" : "Ask about this screen",
-                    systemImage: "rectangle.and.text.magnifyingglass"
-                )
-            }
-            .buttonStyle(DSPrimaryButtonStyle())
-            .disabled(model.isWorking)
-            .opacity(model.isWorking ? 0.55 : 1)
-            .padding(.top, 14)
-            .padding(.horizontal, 16)
-
-            divider
+            permissionsCopySection
                 .padding(.top, 16)
+                .padding(.horizontal, 16)
 
-            footer
+            Spacer().frame(height: 12)
+            modelPickerRow
+                .padding(.horizontal, 16)
+
+            if model.allPermissionsGranted {
+                Spacer().frame(height: 16)
+                feedbackCard
+                    .padding(.horizontal, 16)
+            } else {
+                Spacer().frame(height: 16)
+                settingsSection
+                    .padding(.horizontal, 16)
+            }
+
+            Spacer().frame(height: 12)
+            Divider()
+                .background(DS.Colors.borderSubtle)
+                .padding(.horizontal, 16)
+
+            footerSection
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
         }
         .frame(width: 320)
         .background(panelBackground)
-        .onAppear { model.refreshPermissions() }
+        .background(PanelWindowReader { panelWindow = $0 })
+        .onAppear {
+            model.refreshPermissions()
+            model.refreshServerModel()
+        }
     }
 
-    private var divider: some View {
-        Rectangle()
-            .fill(DS.Colors.borderSubtle)
-            .frame(height: 1)
-            .padding(.horizontal, 16)
-    }
-
-    private var header: some View {
+    private var panelHeader: some View {
         HStack {
             HStack(spacing: 8) {
                 Circle()
@@ -489,30 +435,63 @@ private struct CompanionMenu: View {
             Text(model.statusLabel)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(DS.Colors.textTertiary)
+
+            Button {
+                panelWindow?.orderOut(nil)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .pointerCursor()
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 13)
+        .padding(.vertical, 14)
     }
 
-    private var permissions: some View {
+    @ViewBuilder
+    private var permissionsCopySection: some View {
+        if model.allPermissionsGranted {
+            Text("Hold Control+Option to talk.")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(DS.Colors.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Permissions needed")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(DS.Colors.textSecondary)
+                Text("Grant all four below, then hold Control+Option to talk.")
+                    .font(.system(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var settingsSection: some View {
         VStack(spacing: 2) {
             Text("PERMISSIONS")
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .foregroundColor(DS.Colors.textTertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 5)
+                .padding(.bottom, 6)
 
-            permissionRow(
-                icon: "hand.raised",
-                label: "Accessibility",
-                granted: !model.needsAccessibility,
-                action: model.requestAccessibility
-            )
             permissionRow(
                 icon: "mic",
                 label: "Microphone",
                 granted: model.micGranted,
                 action: model.requestMicrophone
+            )
+            permissionRow(
+                icon: "keyboard",
+                label: "Input Monitoring",
+                granted: model.inputMonitoringGranted,
+                showsFindApp: true,
+                action: model.requestInputMonitoring
             )
             permissionRow(
                 icon: "waveform",
@@ -524,7 +503,9 @@ private struct CompanionMenu: View {
                 icon: "rectangle.dashed.badge.record",
                 label: "Screen Recording",
                 granted: model.screenGranted,
-                detail: "Captured only when you ask",
+                detail: model.screenGranted
+                    ? "Only takes a screenshot when you use the hotkey"
+                    : "Quit and reopen after granting",
                 action: model.requestScreenRecording
             )
         }
@@ -535,6 +516,7 @@ private struct CompanionMenu: View {
         label: String,
         granted: Bool,
         detail: String? = nil,
+        showsFindApp: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 8) {
@@ -547,7 +529,7 @@ private struct CompanionMenu: View {
                 Text(label)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(DS.Colors.textSecondary)
-                if let detail, !granted {
+                if let detail {
                     Text(detail)
                         .font(.system(size: 10))
                         .foregroundColor(DS.Colors.textTertiary)
@@ -566,85 +548,134 @@ private struct CompanionMenu: View {
                         .foregroundColor(DS.Colors.success)
                 }
             } else {
-                Button(action: action) {
-                    Text("Grant")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(DS.Colors.textOnAccent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(DS.Colors.accent))
-                }
-                .buttonStyle(.plain)
-                .onHover { hovering in
-                    if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                HStack(spacing: 6) {
+                    Button(action: action) {
+                        Text("Grant")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(DS.Colors.textOnAccent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(DS.Colors.accent))
+                    }
+                    .buttonStyle(.plain)
+                    .pointerCursor()
+
+                    if showsFindApp {
+                        Button {
+                            model.revealAppInFinder()
+                            model.openInputMonitoringSettings()
+                        } label: {
+                            Text("Find App")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(DS.Colors.textSecondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Capsule().stroke(DS.Colors.borderSubtle, lineWidth: 0.8))
+                        }
+                        .buttonStyle(.plain)
+                        .pointerCursor()
+                    }
                 }
             }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 6)
     }
 
-    private var shortcutCard: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 4) {
-                keyCap("⌃")
-                keyCap("⌥")
+    private var modelPickerRow: some View {
+        HStack {
+            Text("Model")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(DS.Colors.textSecondary)
+
+            Spacer()
+
+            Text(model.serverReady == false ? "Offline" : model.serverModel ?? "Connecting…")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(model.serverReady == false ? DS.Colors.destructive : DS.Colors.textTertiary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.white.opacity(0.1))
+                )
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.white.opacity(0.06))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
+                )
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var feedbackCard: some View {
+        Button {
+            if let url = URL(string: "https://github.com/jiana1312/Glint") {
+                NSWorkspace.shared.open(url)
             }
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Hold to talk, tap to type")
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "bubble.left.fill")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(DS.Colors.textSecondary)
-                Text("Reads the display under your pointer")
-                    .font(.system(size: 10))
-                    .foregroundColor(DS.Colors.textTertiary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Got feedback? Open Glint")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("Bugs, ideas, anything — open an issue on Glint.")
+                        .font(.system(size: 10))
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
             }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                .fill(DS.Colors.surface2)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
-                .stroke(DS.Colors.borderSubtle.opacity(0.7), lineWidth: 0.5)
-        )
-    }
-
-    private func keyCap(_ symbol: String) -> some View {
-        Text(symbol)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(DS.Colors.textPrimary)
-            .frame(width: 24, height: 24)
+            .foregroundColor(DS.Colors.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .background(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                    .fill(DS.Colors.surface4)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                    .fill(Color.white.opacity(0.06))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
                     .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
             )
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
     }
 
-    private var footer: some View {
+    private var footerSection: some View {
         HStack {
             Button {
                 NSApp.terminate(nil)
             } label: {
-                Label("Quit ScreenSage", systemImage: "power")
-            }
-            .buttonStyle(DSTextButtonStyle())
-
-            Spacer()
-
-            Button {
-                if let url = URL(string: "https://github.com/jiana1312/Glint") {
-                    NSWorkspace.shared.open(url)
+                HStack(spacing: 6) {
+                    Image(systemName: "power")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("Quit ScreenSage")
+                        .font(.system(size: 12, weight: .medium))
                 }
-            } label: {
-                Label("Glint", systemImage: "chevron.left.forwardslash.chevron.right")
+                .foregroundColor(DS.Colors.textTertiary)
             }
-            .buttonStyle(DSTextButtonStyle())
+            .buttonStyle(.plain)
+            .pointerCursor()
+
+            if model.allPermissionsGranted {
+                Spacer()
+                Button {
+                    model.restartApp()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .medium))
+                        Text("Relaunch ScreenSage")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundColor(DS.Colors.textTertiary)
+                }
+                .buttonStyle(.plain)
+                .pointerCursor()
+            }
         }
     }
 
@@ -653,5 +684,19 @@ private struct CompanionMenu: View {
             .fill(DS.Colors.background)
             .shadow(color: .black.opacity(0.5), radius: 20, x: 0, y: 10)
             .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
+    }
+}
+
+private struct PanelWindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { onWindow(view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { onWindow(nsView.window) }
     }
 }

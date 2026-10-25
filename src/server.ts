@@ -117,7 +117,15 @@ async function askOllama(question: string, image: string): Promise<z.infer<typeo
         model: ollamaModel,
         stream: false,
         format: "json",
-        options: { temperature: 0.2 },
+        // paperlens is a hybrid reasoning model: with thinking left on it can
+        // spend the whole token budget reasoning (measured: 400 tokens over
+        // 147s with an empty answer). Screen answers need no chain of thought.
+        think: false,
+        // Keep the model resident between questions; the default idle unload
+        // made every other question pay a ~53s cold start.
+        keep_alive: "24h",
+        // Cap the JSON answer so the model cannot ramble past the budget.
+        options: { temperature: 0.2, num_predict: 320 },
         messages: [
           {
             role: "system",
@@ -128,7 +136,7 @@ async function askOllama(question: string, image: string): Promise<z.infer<typeo
           { role: "user", content: question, images: [image] },
         ],
       }),
-      signal: AbortSignal.timeout(90_000),
+      signal: AbortSignal.timeout(180_000),
     });
   } catch {
     throw new OllamaError(
@@ -387,12 +395,29 @@ async function handleTranscribeToken(request: IncomingMessage, response: ServerR
   json(response, 200, tokenData);
 }
 
+async function modelIsReady() {
+  if (provider === "anthropic") return true;
+  try {
+    const result = await fetch(`${ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(2_000) });
+    if (!result.ok) return false;
+    const body = (await result.json()) as { models?: Array<{ name?: string; model?: string }> };
+    return body.models?.some(({ name, model }) => name === ollamaModel || model === ollamaModel) ?? false;
+  } catch {
+    return false;
+  }
+}
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
   const staticFile = staticFiles[url.pathname];
 
   if (request.method === "GET" && url.pathname === "/health") {
-    json(response, 200, { ok: true });
+    const ready = await modelIsReady();
+    json(response, ready ? 200 : 503, {
+      ok: ready,
+      provider,
+      model: provider === "ollama" ? ollamaModel : anthropicModel,
+    });
   } else if (request.method === "POST" && url.pathname === "/api/ask") {
     await ask(request, response);
   } else if (request.method === "GET" && staticFile) {
@@ -419,4 +444,31 @@ const server = createServer(async (request, response) => {
 
 server.listen(port, () => {
   console.log(`ScreenSage is ready at http://localhost:${port}`);
+  if (provider === "ollama") void warmUpOllama();
 });
+
+// Load the local model once at boot so the first question does not pay the
+// ~53s cold-start (model load + one-time kernel compile) on the spot.
+async function warmUpOllama() {
+  try {
+    const started = Date.now();
+    const result = await fetch(`${ollamaUrl}/api/generate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: ollamaModel,
+        prompt: "ok",
+        stream: false,
+        think: false,
+        keep_alive: "24h",
+        options: { num_predict: 1 },
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (result.ok) {
+      console.log(`Local model ready in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    }
+  } catch {
+    // Not fatal: the first question will simply warm the model itself.
+  }
+}
