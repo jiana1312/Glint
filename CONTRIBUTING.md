@@ -91,12 +91,13 @@ A successful Swift unit test is not enough for changes involving TCC permissions
 For native interaction changes, verify the relevant items:
 
 - The menu reports Input Monitoring, Microphone, Speech Recognition, and Screen Recording correctly.
-- Granting Input Monitoring while the app is open activates Control–Option without an unrelated permission prompt.
-- Tapping Control–Option opens the text composer.
-- Holding and releasing Control–Option records and submits dictation.
-- A question captures the display under the pointer and returns an answer.
-- Guidance without a point still succeeds and shows the complete answer.
-- Guidance with a point maps to the correct location, including on another display, and draws a path and target ring.
+- Granting Input Monitoring while the app is open activates Fn–Option without an unrelated permission prompt.
+- Tapping Fn–Option opens the text composer.
+- Holding and releasing Fn–Option records and submits dictation.
+- The circular reticle marks the exact point selected when Fn–Option is pressed.
+- Moving the pointer to another display does not move capture away from the selected display.
+- Provider-generated target guidance appears only when `point` is returned.
+- A no-point response still shows the complete conversational answer beside the cursor.
 - **Speak responses** is off by default; enabling it persists and permits speech, while disabling it stops current and future speech.
 - The complete teaching answer remains visible when spoken responses are disabled.
 - The app returns to idle after cancellation, timeout, provider failure, or permission denial.

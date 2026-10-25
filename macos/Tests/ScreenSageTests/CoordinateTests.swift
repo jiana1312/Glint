@@ -9,6 +9,14 @@ import Testing
     #expect(guidanceLocation(point, in: frame) == CGPoint(x: -1080, y: 225))
 }
 
+@Test func mapsGlobalFocusToNormalizedImageCoordinates() {
+    let frame = CGRect(x: -1440, y: 100, width: 1440, height: 900)
+
+    #expect(normalizedScreenPoint(CGPoint(x: -1440, y: 1000), in: frame) == ScreenPoint(x: 0, y: 0))
+    #expect(normalizedScreenPoint(CGPoint(x: 0, y: 100), in: frame) == ScreenPoint(x: 1, y: 1))
+    #expect(normalizedScreenPoint(CGPoint(x: -1800, y: 0), in: frame) == ScreenPoint(x: 0, y: 1))
+}
+
 @Test func clampsGuidanceCoordinatesToDisplayBounds() {
     let frame = CGRect(x: 100, y: 200, width: 1000, height: 800)
     let point = GuidancePoint(x: -0.2, y: 1.4, label: "Edge")
@@ -16,13 +24,13 @@ import Testing
     #expect(guidanceLocation(point, in: frame) == CGPoint(x: 100, y: 200))
 }
 
-@Test func detectsControlOptionPressHoldAndRelease() {
-    let chord: CGEventFlags = [.maskControl, .maskAlternate]
+@Test func detectsFunctionOptionPressHoldAndRelease() {
+    let chord: CGEventFlags = [.maskSecondaryFn, .maskAlternate]
 
-    #expect(controlOptionTransition(wasPressed: false, flags: chord) == .pressed)
-    #expect(controlOptionTransition(wasPressed: true, flags: chord) == .none)
-    #expect(controlOptionTransition(wasPressed: true, flags: [.maskControl]) == .released)
-    #expect(controlOptionTransition(wasPressed: false, flags: [.maskControl, .maskAlternate, .maskShift]) == .none)
+    #expect(functionOptionTransition(wasPressed: false, flags: chord) == .pressed)
+    #expect(functionOptionTransition(wasPressed: true, flags: chord) == .none)
+    #expect(functionOptionTransition(wasPressed: true, flags: [.maskSecondaryFn]) == .released)
+    #expect(functionOptionTransition(wasPressed: false, flags: [.maskSecondaryFn, .maskAlternate, .maskShift]) == .none)
 }
 
 @Test func speaksOnlyAfterExplicitConsent() {

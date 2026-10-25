@@ -5,9 +5,11 @@ import SwiftUI
 final class PromptPanelController {
     private var panel: NSPanel?
     private let onSubmit: (String) -> Void
+    private let onCancel: () -> Void
 
-    init(onSubmit: @escaping (String) -> Void) {
+    init(onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.onSubmit = onSubmit
+        self.onCancel = onCancel
     }
 
     func show() {
@@ -36,7 +38,10 @@ final class PromptPanelController {
                 self?.dismiss()
                 self?.onSubmit(question)
             },
-            onCancel: { [weak self] in self?.dismiss() }
+            onCancel: { [weak self] in
+                self?.dismiss()
+                self?.onCancel()
+            }
         ))
 
         self.panel?.close()

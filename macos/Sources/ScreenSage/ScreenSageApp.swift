@@ -22,16 +22,29 @@ final class AppModel: ObservableObject {
     )
 
     let overlay = OverlayController()
-    private lazy var prompt = PromptPanelController { [weak self] question in
-        Task { await self?.ask(question) }
-    }
+    private lazy var prompt = PromptPanelController(
+        onSubmit: { [weak self] question in
+            Task { await self?.ask(question) }
+        },
+        onCancel: { [weak self] in self?.cancelInteraction() }
+    )
     private lazy var hotKey = GlobalHotKey(
         onPressed: { [weak self] in self?.handleHotKeyPressed() },
         onReleased: { [weak self] in self?.handleHotKeyReleased() }
     )
+    private struct ActiveScreenFrame {
+        let displayID: CGDirectDisplayID
+        let screenFrame: CGRect
+        let jpeg: Data
+        let capturedAt: Date
+    }
+
     private let capture = ScreenCaptureService()
     private let transcriber = SpeechTranscriber()
     private let speaker = AVSpeechSynthesizer()
+    private var activeScreenFrame: ActiveScreenFrame?
+    private var screenReadingTask: Task<Void, Never>?
+    private var interactionFocus: CGPoint?
     private var hotKeyHeld = false
     private var dictationStartedForChord = false
     private var hotKeyHoldTask: Task<Void, Never>?
@@ -107,7 +120,7 @@ final class AppModel: ObservableObject {
         refreshPermissionFlags()
         if inputMonitoringGranted {
             if !hotKey.isRegistered, !hotKey.register() {
-                status = "Restart to activate Control–Option"
+                status = "Restart to activate Fn–Option"
             }
         } else if hotKey.isRegistered {
             hotKey.unregister()
@@ -159,7 +172,7 @@ final class AppModel: ObservableObject {
                 self.refreshPermissions()
                 if !hadInputMonitoring, self.inputMonitoringGranted {
                     self.overlay.showMessage(
-                        "Input Monitoring enabled. Tap or hold Control–Option.",
+                        "Input Monitoring enabled. Tap or hold Fn–Option.",
                         activity: .idle,
                         for: .seconds(5)
                     )
@@ -198,6 +211,8 @@ final class AppModel: ObservableObject {
         hotKeyHoldTask = nil
         permissionTask?.cancel()
         permissionTask = nil
+        stopActiveScreenReading()
+        interactionFocus = nil
         hotKey.unregister()
         transcriber.cancel()
         prompt.dismiss()
@@ -208,6 +223,12 @@ final class AppModel: ObservableObject {
     private func handleHotKeyPressed() {
         guard !isWorking else { return }
 
+        overlay.dismissResponse()
+        speaker.stopSpeaking(at: .immediate)
+        let focus = NSEvent.mouseLocation
+        interactionFocus = focus
+        overlay.focus(at: focus)
+        beginActiveScreenReading()
         hotKeyHeld = true
         dictationStartedForChord = false
         hotKeyHoldTask?.cancel()
@@ -277,6 +298,7 @@ final class AppModel: ObservableObject {
                     isWorking = false
                     status = "Ready"
                     overlay.model.activity = .idle
+                    cancelInteraction()
                     return
                 }
                 status = "Listening…"
@@ -298,7 +320,7 @@ final class AppModel: ObservableObject {
             let question = await transcriber.stop()
             overlay.model.audioPowerLevel = 0
             guard !question.isEmpty else {
-                show(error: "ScreenSage did not hear a question. Hold Control–Option while you speak.")
+                show(error: "ScreenSage did not hear a question. Hold Fn–Option while you speak.")
                 return
             }
             isWorking = false
@@ -306,10 +328,57 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func beginActiveScreenReading() {
+        stopActiveScreenReading()
+        screenReadingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                guard let focus = interactionFocus else { return }
+                if let screen = screenContaining(focus), let id = displayID(for: screen) {
+                    do {
+                        let jpeg = try await capture.capture(displayID: id)
+                        guard !Task.isCancelled else { return }
+                        activeScreenFrame = ActiveScreenFrame(
+                            displayID: id,
+                            screenFrame: screen.frame,
+                            jpeg: jpeg,
+                            capturedAt: Date()
+                        )
+                    } catch {
+                        // Submission reports capture failures if no usable frame is available.
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(750))
+            }
+        }
+    }
+
+    private func stopActiveScreenReading() {
+        screenReadingTask?.cancel()
+        screenReadingTask = nil
+        activeScreenFrame = nil
+    }
+
+    private func cancelInteraction() {
+        stopActiveScreenReading()
+        interactionFocus = nil
+        overlay.clearFocus()
+    }
+
+    private func takeActiveScreenFrame() -> ActiveScreenFrame? {
+        screenReadingTask?.cancel()
+        screenReadingTask = nil
+        defer { activeScreenFrame = nil }
+        guard let frame = activeScreenFrame,
+              Date().timeIntervalSince(frame.capturedAt) < 2 else { return nil }
+        return frame
+    }
+
     private func ask(_ question: String) async {
         guard !isWorking else { return }
-        let cursor = NSEvent.mouseLocation
-        guard let screen = screenContaining(cursor), let id = displayID(for: screen) else {
+        let activeFrame = takeActiveScreenFrame()
+        let focus = interactionFocus ?? NSEvent.mouseLocation
+        guard let screen = screenContaining(focus), let id = displayID(for: screen) else {
             show(error: "ScreenSage could not identify the display under the pointer.")
             return
         }
@@ -321,16 +390,31 @@ final class AppModel: ObservableObject {
         overlay.model.message = nil
 
         do {
-            let jpeg = try await capture.capture(displayID: id)
-            let guidance = try await APIClient().ask(question: question, jpeg: jpeg)
+            let requestFrame: ActiveScreenFrame
+            if let activeFrame {
+                requestFrame = activeFrame
+            } else {
+                requestFrame = ActiveScreenFrame(
+                    displayID: id,
+                    screenFrame: screen.frame,
+                    jpeg: try await capture.capture(displayID: id),
+                    capturedAt: Date()
+                )
+            }
+            let guidance = try await APIClient().ask(
+                question: question,
+                jpeg: requestFrame.jpeg,
+                focus: normalizedScreenPoint(focus, in: requestFrame.screenFrame)
+            )
+            interactionFocus = nil
             status = "Ready"
             overlay.model.dictationText = ""
             overlay.model.activity = .speaking
 
             if let point = guidance.point {
                 overlay.point(
-                    to: guidanceLocation(point, in: screen.frame),
-                    on: id,
+                    to: guidanceLocation(point, in: requestFrame.screenFrame),
+                    on: requestFrame.displayID,
                     label: point.label,
                     answer: guidance.answer
                 )
@@ -347,6 +431,8 @@ final class AppModel: ObservableObject {
     }
 
     private func show(error: String) {
+        stopActiveScreenReading()
+        interactionFocus = nil
         status = "Needs attention"
         overlay.model.audioPowerLevel = 0
         overlay.model.dictationText = ""
@@ -469,7 +555,7 @@ private struct CompanionMenu: View {
     @ViewBuilder
     private var permissionsCopySection: some View {
         if model.allPermissionsGranted {
-            Text("Tap Control+Option to type · hold to speak.")
+            Text("Tap Fn+Option to type · hold to speak.")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(DS.Colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

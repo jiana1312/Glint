@@ -29,7 +29,9 @@ struct ScreenCaptureService {
         configuration.height = max(1, Int(CGFloat(display.height) * scale))
         configuration.showsCursor = false
 
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let ownProcessID = NSRunningApplication.current.processIdentifier
+        let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownProcessID }
+        let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
         let image = try await SCScreenshotManager.captureImage(
             contentFilter: filter,
             configuration: configuration

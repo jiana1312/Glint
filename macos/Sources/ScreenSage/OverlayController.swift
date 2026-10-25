@@ -65,6 +65,7 @@ final class OverlayModel: ObservableObject {
     @Published var activity: Activity = .idle
     @Published var audioPowerLevel: CGFloat = 0
     @Published var dictationText = ""
+    @Published var focusLocation: CGPoint?
     @Published var target: OverlayTarget?
     @Published var message: String?
 }
@@ -110,6 +111,7 @@ final class OverlayController {
 
     func showMessage(_ message: String, activity: OverlayModel.Activity, for duration: Duration = .seconds(4)) {
         clearTask?.cancel()
+        model.focusLocation = nil
         model.target = nil
         model.message = message
         model.activity = activity
@@ -121,6 +123,23 @@ final class OverlayController {
         }
     }
 
+    func dismissResponse() {
+        clearTask?.cancel()
+        clearTask = nil
+        model.focusLocation = nil
+        model.target = nil
+        model.message = nil
+        model.activity = .idle
+    }
+
+    func focus(at location: CGPoint) {
+        model.focusLocation = location
+    }
+
+    func clearFocus() {
+        model.focusLocation = nil
+    }
+
     func point(
         to location: CGPoint,
         on displayID: CGDirectDisplayID,
@@ -128,6 +147,7 @@ final class OverlayController {
         answer: String
     ) {
         clearTask?.cancel()
+        model.focusLocation = nil
         model.message = nil
         model.activity = .idle
         model.target = OverlayTarget(
@@ -204,6 +224,11 @@ private struct BuddyView: View {
         navigationPhase == .following ? trackingPosition : flightPosition
     }
 
+    private var focusPosition: CGPoint? {
+        guard let focus = model.focusLocation, screenFrame.contains(focus) else { return nil }
+        return localPosition(for: focus, margin: 24)
+    }
+
     private var guidanceTargetPosition: CGPoint? {
         guard let target = model.target, target.displayID == displayID else { return nil }
         return localPosition(for: target.location, margin: 20)
@@ -255,8 +280,14 @@ private struct BuddyView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            if shouldShow {
-                ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                if let focus = focusPosition {
+                    FocusReticle()
+                        .position(focus)
+                        .transition(.scale(scale: 0.72).combined(with: .opacity))
+                }
+
+                if shouldShow {
                     if let target = guidanceTargetPosition {
                         GuidanceDrawing(from: trackingPosition, to: target)
                     }
@@ -296,8 +327,8 @@ private struct BuddyView: View {
                         )
                         .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.82), value: model.activity)
         .onAppear {
@@ -481,6 +512,23 @@ private struct BuddyView: View {
     }
 }
 
+private struct FocusReticle: View {
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.cursorBlue.opacity(0.12))
+            Circle()
+                .stroke(Color.white.opacity(0.9), lineWidth: 4)
+            Circle()
+                .stroke(Color.cursorBlue, lineWidth: 2)
+        }
+        .frame(width: 44, height: 44)
+        .shadow(color: Color.cursorBlue.opacity(0.65), radius: 10)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct GuidanceDrawing: View {
     let from: CGPoint
     let to: CGPoint
@@ -633,9 +681,9 @@ private struct DictationHUD: View {
     private var accessibilityText: String {
         switch activity {
         case .armed:
-            return "Release Control Option to type, or keep holding to speak"
+            return "Release Fn Option to type, or keep holding to speak"
         case .listening:
-            return "Listening. Release Control Option to ask"
+            return "Listening. Release Fn Option to ask"
         default:
             return "Reading this screen and preparing your answer"
         }

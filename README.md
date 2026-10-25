@@ -1,6 +1,6 @@
 # Glint
 
-Glint is a local-first macOS screen companion. Tap **Control–Option** to type a question about what is visible, or hold the keys to dictate. Glint captures the display under the pointer only after submission, asks a vision model for guidance, and teaches visually with an on-screen answer, path, and target highlight. Spoken answers are optional and disabled until you explicitly enable them.
+Glint is a local-first macOS screen companion. Point at something and tap **Fn–Option** to type a question, or hold the keys to dictate. A circular reticle marks that exact point, and Glint keeps reading its display for the interaction even if the pointer moves. It sends only the newest frame with the submitted question and explains the answer conversationally beside the cursor. Spoken answers are optional and disabled until you explicitly enable them.
 
 > The current executable, app bundle, and some source types still use the working name `ScreenSage`. The repository and product name are Glint.
 
@@ -11,24 +11,24 @@ Glint is a local-first macOS screen companion. Tap **Control–Option** to type 
 - Supports typed questions and hold-to-talk dictation.
 - Sends one compressed screenshot per submitted question.
 - Uses a local Ollama vision model by default, with Anthropic as an optional hosted provider.
-- Draws a path and target highlight when the model identifies a relevant control.
-- Shows the complete teaching answer on screen, including when a target is present.
+- Gives a direct one- or two-sentence explanation by default and goes deeper when asked.
+- Shows the complete conversational answer beside the cursor.
 - Speaks answers only after you enable **Speak responses** in the app menu.
 - Tracks Input Monitoring, Microphone, Speech Recognition, and Screen Recording permissions in the menu.
 
 ## Architecture
 
 ```text
-Control–Option
+Fn–Option
       │
       ▼
-Native Swift app ── JPEG + question ──▶ Local TypeScript server
+Native Swift app ── JPEG + question + focus ──▶ Local TypeScript server
       ▲                                      │
       │                                      ├── Ollama vision model
-      └── answer + optional point ◀──────────└── Anthropic Claude
+      └──────── explanation ◀───────────────└── Anthropic Claude
 ```
 
-The native app owns the shortcut, capture, overlays, dictation, pointer guidance, and speech. The server owns provider credentials, model requests, response validation, and health reporting. See [DESIGN.md](DESIGN.md) for the full design.
+The native app owns the shortcut, capture, overlays, dictation, speech, and on-screen pointer guidance. The server owns provider credentials, model requests, explanation style, response validation, and health reporting. When one visible location helps, Glint draws a path to it and highlights the target. See [DESIGN.md](DESIGN.md) for the full design.
 
 ## Requirements
 
@@ -102,10 +102,10 @@ Glint needs four privacy grants:
 
 | Permission | Used for |
 | --- | --- |
-| Input Monitoring | Receiving Control–Option while another app is active |
+| Input Monitoring | Receiving Fn–Option while another app is active |
 | Microphone | Recording dictated questions |
 | Speech Recognition | Converting dictation to text |
-| Screen Recording | Capturing the display under the pointer |
+| Screen Recording | Capturing the display selected when Fn–Option is pressed |
 
 Grant them from the app menu or in **System Settings → Privacy & Security**. Accessibility permission is not required.
 

@@ -1,6 +1,11 @@
 import AppKit
 import Foundation
 
+struct ScreenPoint: Codable, Equatable, Sendable {
+    let x: Double
+    let y: Double
+}
+
 struct GuidancePoint: Codable, Equatable, Sendable {
     let x: Double
     let y: Double
@@ -30,6 +35,13 @@ func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
 
 func screenContaining(_ point: CGPoint, screens: [NSScreen] = NSScreen.screens) -> NSScreen? {
     screens.first { $0.frame.contains(point) } ?? screens.first
+}
+
+func normalizedScreenPoint(_ point: CGPoint, in frame: CGRect) -> ScreenPoint {
+    ScreenPoint(
+        x: min(max((point.x - frame.minX) / frame.width, 0), 1),
+        y: min(max((frame.maxY - point.y) / frame.height, 0), 1)
+    )
 }
 
 func guidanceLocation(_ point: GuidancePoint, in frame: CGRect) -> CGPoint {

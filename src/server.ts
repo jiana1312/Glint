@@ -36,12 +36,26 @@ function anthropic(): Anthropic {
   return anthropicClient;
 }
 
-const SYSTEM_PROMPT =
-  "You are ScreenSage, a concise screen guide. Answer only from the supplied frame and the person's question. Never claim to click, type, or perform actions. If the frame does not contain enough evidence, say what the person should share or clarify.";
+const SYSTEM_PROMPT = `
+you're glint, a friendly companion that lives beside the person's cursor. you can see the supplied screen frame, and your answer may be shown on screen or spoken aloud. explain things the way you'd actually talk.
+
+rules:
+- default to one or two sentences. be direct and dense. if the person asks you to explain more, go deeper, or elaborate, give a thorough explanation instead.
+- write in lowercase, casual and warm. use short sentences and natural speech, with no markdown, headings, lists, or emojis.
+- if the question relates to the screen, reference the specific things you see. if the frame is irrelevant, answer the question directly.
+- never say "simply" or "just". never claim to click, type, or perform actions.
+- don't read code verbatim. explain what it does or what needs to change conversationally.
+- give a complete, useful answer. don't end with a yes-or-no offer such as "want me to explain more?" when a relevant next concept can be stated directly.
+- if the frame does not contain enough evidence, say what the person should share or clarify.
+`;
 
 const AskRequest = z.object({
   question: z.string().trim().min(1).max(1000),
   image: z.string().startsWith("data:image/jpeg;base64,"),
+  focus: z.object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+  }),
 });
 
 const Guidance = z.object({
@@ -124,8 +138,8 @@ async function askOllama(question: string, image: string): Promise<z.infer<typeo
         // Keep the model resident between questions; the default idle unload
         // made every other question pay a ~53s cold start.
         keep_alive: "24h",
-        // Cap the JSON answer so the model cannot ramble past the budget.
-        options: { temperature: 0.2, num_predict: 320 },
+        // Leave room for a deeper explanation only when the question asks for one.
+        options: { temperature: 0.2, num_predict: 640 },
         messages: [
           {
             role: "system",
@@ -213,9 +227,14 @@ async function ask(request: IncomingMessage, response: ServerResponse) {
   try {
     const input = AskRequest.parse(await readJson(request));
     const image = imagePayload(input.image);
+    const question =
+      `${input.question}\n\n` +
+      `The person is pointing at normalized image position ` +
+      `(${input.focus.x.toFixed(4)}, ${input.focus.y.toFixed(4)}). ` +
+      `Treat that exact location as the subject when relevant.`;
 
     if (provider === "ollama") {
-      json(response, 200, await askOllama(input.question, image));
+      json(response, 200, await askOllama(question, image));
       return;
     }
 
@@ -237,7 +256,7 @@ async function ask(request: IncomingMessage, response: ServerResponse) {
               type: "image",
               source: { type: "base64", media_type: "image/jpeg", data: image },
             },
-            { type: "text", text: input.question },
+            { type: "text", text: question },
           ],
         },
       ],

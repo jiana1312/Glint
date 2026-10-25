@@ -7,9 +7,9 @@ enum ModifierChordTransition: Equatable {
     case released
 }
 
-func controlOptionTransition(wasPressed: Bool, flags: CGEventFlags) -> ModifierChordTransition {
-    let relevant = flags.intersection([.maskControl, .maskAlternate, .maskCommand, .maskShift])
-    let isPressed = relevant == [.maskControl, .maskAlternate]
+func functionOptionTransition(wasPressed: Bool, flags: CGEventFlags) -> ModifierChordTransition {
+    let relevant = flags.intersection([.maskSecondaryFn, .maskAlternate, .maskControl, .maskCommand, .maskShift])
+    let isPressed = relevant == [.maskSecondaryFn, .maskAlternate]
     if isPressed && !wasPressed { return .pressed }
     if !isPressed && wasPressed { return .released }
     return .none
@@ -134,7 +134,7 @@ final class GlobalHotKey {
     }
 
     private func handle(flags: CGEventFlags) {
-        switch controlOptionTransition(wasPressed: isPressed, flags: flags) {
+        switch functionOptionTransition(wasPressed: isPressed, flags: flags) {
         case .pressed:
             Self.logger.notice("chord pressed")
             isPressed = true

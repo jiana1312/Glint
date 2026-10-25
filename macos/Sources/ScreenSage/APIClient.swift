@@ -21,6 +21,7 @@ struct APIClient {
     private struct AskRequest: Encodable {
         let question: String
         let image: String
+        let focus: ScreenPoint
     }
 
     private struct ErrorResponse: Decodable {
@@ -34,14 +35,15 @@ struct APIClient {
         self.endpoint = endpoint
     }
 
-    func ask(question: String, jpeg: Data) async throws -> Guidance {
+    func ask(question: String, jpeg: Data, focus: ScreenPoint) async throws -> Guidance {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.timeoutInterval = 190
         request.httpBody = try JSONEncoder().encode(AskRequest(
             question: question,
-            image: "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
+            image: "data:image/jpeg;base64,\(jpeg.base64EncodedString())",
+            focus: focus
         ))
 
         let (data, response) = try await URLSession.shared.data(for: request)

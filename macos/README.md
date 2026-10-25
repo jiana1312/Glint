@@ -1,6 +1,6 @@
 # ScreenSage for macOS
 
-A native menu-bar companion that follows the system pointer across displays. It captures the display under the pointer only after a question is submitted, sends one compressed frame to the local ScreenSage server, and teaches visually with a complete answer plus an optional path and highlighted model-provided point. Spoken answers require explicit opt-in.
+A native menu-bar companion that follows the system pointer across displays. Pressing Fn–Option freezes the pointed location, marks it with a circular reticle, and keeps reading that display for the interaction even if the pointer moves. Glint sends only the newest compressed frame, the selected point, and the submitted question to the local ScreenSage server. It explains the answer conversationally beside the cursor. Spoken answers require explicit opt-in.
 
 ## Build and run
 
@@ -29,9 +29,9 @@ If a grant ever looks stuck, clear it and let the app re-prompt:
 tccutil reset ListenEvent com.screensage.companion
 ```
 
-On first launch, allow ScreenSage in **System Settings → Privacy & Security → Input Monitoring**. That is the permission macOS requires for the global Control–Option shortcut; Accessibility is not required. The menu keeps all four permission states current and attaches the shortcut as soon as Input Monitoring is granted.
+On first launch, allow ScreenSage in **System Settings → Privacy & Security → Input Monitoring**. That is the permission macOS requires for the global Fn–Option shortcut; Accessibility is not required. The menu keeps all four permission states current and attaches the shortcut as soon as Input Monitoring is granted.
 
-Tap Control–Option from any app to open the compact cursor-adjacent text composer, or keep holding it to dictate. The cursor companion becomes a microphone-responsive waveform while listening; release the keys to submit. While Glint works, the cursor becomes a calm progress indicator, then the complete answer appears in a readable card that automatically opens away from nearby screen edges. When the model identifies a useful point, the companion draws a path and target ring, follows the quadratic Bézier flight, shows the target label and complete teaching answer, then returns.
+Point at the subject and tap Fn–Option from any app to open the compact cursor-adjacent text composer, or keep holding it to dictate. A circular reticle marks the selected point while capture stays anchored to that display. The cursor companion becomes a microphone-responsive waveform while listening; release the keys to submit. While Glint works, the cursor becomes a calm progress indicator, then a conversational explanation appears in a readable card that automatically opens away from nearby screen edges. When one visible location helps, Glint separately draws a path to the model-selected target and highlights it. Glint answers in one or two direct sentences by default and gives a thorough explanation when asked.
 
 The app menu's **Speak responses** toggle is off by default and persists your choice. This is application-level consent rather than a macOS privacy grant because ordinary speech synthesis has no TCC permission prompt. Visual guidance remains complete when spoken output is off.
 
@@ -50,4 +50,4 @@ OLLAMA_MODEL=paperlens:latest
 OLLAMA_URL=http://127.0.0.1:11434
 ```
 
-A local 9.7B vision model answers in roughly 9–12 seconds per question (the server disables the model's reasoning mode, keeps it resident with `keep_alive`, caps the answer at 320 tokens, and warms it at boot); Claude answers in a few seconds. Latency scales almost entirely with decode speed — on Low Power Mode or a nearly dead battery the same question can take several times longer. Text-only models cannot be used: the server sends a screenshot with every question.
+A local 9.7B vision model answers in roughly 9–12 seconds per question (the server disables the model's reasoning mode, keeps it resident with `keep_alive`, caps the answer at 640 tokens, and warms it at boot); Claude answers in a few seconds. Latency scales almost entirely with decode speed — on Low Power Mode or a nearly dead battery the same question can take several times longer. Text-only models cannot be used: the server sends a screenshot with every question.
