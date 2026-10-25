@@ -5,7 +5,7 @@
 
 ## Purpose
 
-Glint helps a person ask a short question about the interface currently under their pointer without leaving the active application. It combines a native, cursor-adjacent interaction with a vision model and returns a conversational explanation beside the cursor. When one visible location helps, it draws a path to the target and circles it with a loop sized to that element. Spoken output is an optional, explicit opt-in.
+Glint helps a person ask a short question about the interface currently under their pointer without leaving the active application. It combines a native, cursor-adjacent interaction with a vision model and returns a conversational explanation beside the cursor. The person can mark the subject either by pointing the cursor at it or by drawing a circle around it with the pointer; the circled area is sent to the model as a high-resolution close-up so it is read in more detail than the rest of the page. When one visible location helps, Glint draws a path to the target and circles it with a loop sized to that element. Spoken output is an optional, explicit opt-in.
 
 The design favors a small local process, explicit capture, and macOS platform APIs over broad automation.
 
@@ -74,10 +74,10 @@ Fn–Option is treated as a chord with two paths:
 
 An Fn–Option interaction follows this sequence:
 
-1. Freeze the pointer location, mark it with a circular reticle, and begin refreshing a local frame from that display.
-2. Let the person type or dictate a question while screen reading remains active and anchored to the selected display.
+1. Freeze the pointer location, mark it with a circular reticle, begin refreshing a local frame from that display, and let the overlay take pointer events on that display so drawing never reaches the app underneath.
+2. Let the person type or dictate a question while screen reading remains active and anchored to the selected display. Dragging the pointer draws a hand-drawn circle that stays on screen for the rest of the interaction; the menu bar, Dock, and other displays keep receiving normal events.
 3. Stop screen reading on submission or cancellation.
-4. Send the question, newest compressed JPEG frame, and normalized selected point to the local server.
+4. Send the question, the newest compressed JPEG frame, the normalized selected point (the centre of the drawn circle when one exists), and an optional high-resolution close-up of the circled region to the local server.
 5. Decode the explanation and optional normalized target point.
 6. Show the complete answer beside the cursor, separately drawing to the model-selected target and circling it when one is returned.
 7. Speak the answer only when the person has explicitly enabled **Speak responses**.
@@ -132,6 +132,7 @@ The native request is JSON:
 {
   "question": "Where do I change this setting?",
   "image": "data:image/jpeg;base64,...",
+  "detail": "data:image/jpeg;base64,...",
   "focus": {
     "x": 0.42,
     "y": 0.68
@@ -139,7 +140,9 @@ The native request is JSON:
 }
 ```
 
-Focus uses normalized image coordinates with `(0, 0)` at the top-left and `(1, 1)` at the bottom-right. It identifies the location selected by the person; it is distinct from the optional point a provider can return for response guidance.
+Focus uses normalized image coordinates with `(0, 0)` at the top-left and `(1, 1)` at the bottom-right. It identifies the location selected by the person; it is distinct from the optional point a provider can return for response guidance. When the person drew a circle, focus is its centre.
+
+`detail` is optional and present only when a circle was drawn. It is a JPEG of just that region, captured at the display's native pixel resolution rather than the downscaled full frame, so the model genuinely sees more detail inside the circle than elsewhere on the page.
 
 The successful response contains a required human-readable answer and an optional normalized point. Providers return a point only when one visible location genuinely helps; the native app maps it into display coordinates and draws the guidance overlay. A point may carry an optional radius, expressed as a fraction of the frame's shorter side, that tells the app how tightly the drawn circle should wrap the element; without one the app falls back to a fixed-size ring.
 
@@ -172,7 +175,8 @@ macOS associates privacy grants with the app's signature. An ad-hoc signature ha
 
 - The native app sends credentials nowhere and stores no provider key.
 - `.env` is ignored by Git and is read only by the local server.
-- Screen frames are captured only during an active Fn–Option interaction; only the newest frame is sent with the submitted question.
+- Screen frames are captured only during an active Fn–Option interaction; only the newest frame plus the optional circled close-up are sent with the submitted question.
+- While an interaction is open the overlay receives pointer events on the selected display so a drawn circle never reaches the app underneath; the menu bar, Dock, and other displays keep receiving them, and the overlay never becomes key.
 - With Ollama, model inference stays on the configured Ollama host; the default host is loopback.
 - With Anthropic, the question and screenshot leave the machine and are processed by Anthropic.
 - Dictation uses Apple's Speech framework and follows the operating system's speech-service behavior.
@@ -184,7 +188,7 @@ macOS associates privacy grants with the app's signature. An ad-hoc signature ha
 The repository keeps tests at the deterministic boundaries:
 
 - Node tests cover shared geometry, message trimming, and state normalization.
-- Swift tests cover capture-to-display coordinate mapping, chord transitions, clamping, overlay placement, and pointer-path timing.
+- Swift tests cover capture-to-display coordinate mapping, drawn-circle region and close-up crop geometry, chord transitions, clamping, overlay placement, and pointer-path timing.
 - TypeScript compilation checks the server and provider contracts.
 - `npm run mac:build` verifies release compilation, app-bundle assembly, and signing.
 

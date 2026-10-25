@@ -228,6 +228,9 @@ final class AppModel: ObservableObject {
         let focus = NSEvent.mouseLocation
         interactionFocus = focus
         overlay.focus(at: focus)
+        if let screen = screenContaining(focus) {
+            overlay.beginDrawSession(on: screen.frame)
+        }
         beginActiveScreenReading()
         hotKeyHeld = true
         dictationStartedForChord = false
@@ -362,6 +365,7 @@ final class AppModel: ObservableObject {
     private func cancelInteraction() {
         stopActiveScreenReading()
         interactionFocus = nil
+        overlay.stopDrawCapture()
         overlay.clearFocus()
     }
 
@@ -389,6 +393,10 @@ final class AppModel: ObservableObject {
         overlay.model.dictationText = "Reading this screen"
         overlay.model.message = nil
 
+        // Input capture stops the moment the question is submitted; the
+        // drawn circle stays on screen until the answer arrives.
+        overlay.stopDrawCapture()
+
         do {
             let requestFrame: ActiveScreenFrame
             if let activeFrame {
@@ -401,10 +409,31 @@ final class AppModel: ObservableObject {
                     capturedAt: Date()
                 )
             }
+
+            // Whatever the person circled becomes the subject of the
+            // question: its centre replaces the frozen focus, and its area
+            // is captured as a close-up the model can read in more detail.
+            let closeUpRegion = drawnRegion(
+                for: overlay.model.drawnPath,
+                in: requestFrame.screenFrame
+            )
+            let focusPoint = closeUpRegion.map { ScreenPoint(x: $0.midX, y: $0.midY) }
+                ?? normalizedScreenPoint(focus, in: requestFrame.screenFrame)
+            let detailJPEG: Data?
+            if let closeUpRegion {
+                detailJPEG = try? await capture.captureRegion(
+                    closeUpRegion,
+                    displayID: requestFrame.displayID
+                )
+            } else {
+                detailJPEG = nil
+            }
+
             let guidance = try await APIClient().ask(
                 question: question,
                 jpeg: requestFrame.jpeg,
-                focus: normalizedScreenPoint(focus, in: requestFrame.screenFrame)
+                detailJPEG: detailJPEG,
+                focus: focusPoint
             )
             interactionFocus = nil
             status = "Ready"
@@ -434,6 +463,7 @@ final class AppModel: ObservableObject {
     private func show(error: String) {
         stopActiveScreenReading()
         interactionFocus = nil
+        overlay.stopDrawCapture()
         status = "Needs attention"
         overlay.model.audioPowerLevel = 0
         overlay.model.dictationText = ""

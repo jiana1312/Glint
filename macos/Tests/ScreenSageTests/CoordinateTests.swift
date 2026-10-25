@@ -32,6 +32,58 @@ import Testing
     #expect(guidanceCircleDiameter(tinyTarget, in: frame) == 36)
 }
 
+@Test func convertsADrawnCircleIntoANormalizedCloseUpRegion() {
+    let frame = CGRect(x: 0, y: 0, width: 1_000, height: 800)
+    let path = [
+        CGPoint(x: 100, y: 100),
+        CGPoint(x: 300, y: 100),
+        CGPoint(x: 300, y: 200),
+        CGPoint(x: 100, y: 200),
+    ]
+
+    #expect(
+        drawnRegion(for: path, in: frame, padding: 0)
+            == CGRect(x: 0.1, y: 0.75, width: 0.2, height: 0.125)
+    )
+    // A path too short to be a deliberate circle falls back to the point.
+    #expect(drawnRegion(for: Array(path.prefix(3)), in: frame, padding: 0) == nil)
+}
+
+@Test func padsTheDrawnRegionAndKeepsItOnTheDisplay() {
+    let frame = CGRect(x: -1_440, y: 0, width: 1_440, height: 900)
+    let path = [
+        CGPoint(x: -1_440, y: 0),
+        CGPoint(x: -1_400, y: 0),
+        CGPoint(x: -1_400, y: 40),
+        CGPoint(x: -1_440, y: 40),
+    ]
+
+    // 40pt of padding is clamped at the display edge, and the region flips
+    // into image space: y is measured down from the top of the display.
+    #expect(
+        drawnRegion(for: path, in: frame, padding: 40)
+            == CGRect(x: 0, y: 820.0 / 900.0, width: 80.0 / 1_440.0, height: 80.0 / 900.0)
+    )
+}
+
+@Test func mapsTheCloseUpRegionOntoWholeImagePixels() {
+    #expect(
+        imageCropRect(
+            for: CGRect(x: 0.1, y: 0.75, width: 0.2, height: 0.125),
+            imageWidth: 1_280,
+            imageHeight: 800
+        ) == CGRect(x: 128, y: 600, width: 256, height: 100)
+    )
+    // Regions reaching past the frame are clamped instead of failing.
+    #expect(
+        imageCropRect(
+            for: CGRect(x: 0.9, y: 0.9, width: 0.5, height: 0.5),
+            imageWidth: 100,
+            imageHeight: 100
+        ) == CGRect(x: 90, y: 90, width: 10, height: 10)
+    )
+}
+
 @Test func clampsGuidanceCoordinatesToDisplayBounds() {
     let frame = CGRect(x: 100, y: 200, width: 1000, height: 800)
     let point = GuidancePoint(x: -0.2, y: 1.4, label: "Edge")

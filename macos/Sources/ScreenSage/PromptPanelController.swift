@@ -28,6 +28,10 @@ final class PromptPanelController {
             backing: .buffered,
             defer: false
         )
+        // The overlay takes the pointer at screen-saver level while an
+        // interaction is open, so the composer has to float one level above
+        // it for the text field to keep receiving clicks and typing.
+        panel.level = NSWindow.Level(rawValue: OverlayController.overlayLevel.rawValue + 1)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear

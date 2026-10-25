@@ -1,6 +1,6 @@
 # Glint
 
-Glint is a local-first macOS screen companion. Point at something and tap **Fn–Option** to type a question, or hold the keys to dictate. A circular reticle marks that exact point, and Glint keeps reading its display for the interaction even if the pointer moves. It sends only the newest frame with the submitted question and explains the answer conversationally beside the cursor. Spoken answers are optional and disabled until you explicitly enable them.
+Glint is a local-first macOS screen companion. Point at something and tap **Fn–Option** to type a question, or hold the keys to dictate. A circular reticle marks that exact point — or drag with the pointer to draw a circle around the exact area yourself, the way you would with a marker. While a question is open Glint takes the pointer on that display so the drawing never reaches the app underneath, keeps your hand-drawn circle on screen, and sends only the newest frame plus a high-resolution close-up of the circled area with the submitted question. The answer is explained conversationally beside the cursor. Spoken answers are optional and disabled until you explicitly enable them.
 
 > The current executable, app bundle, and some source types still use the working name `ScreenSage`. The repository and product name are Glint.
 
@@ -9,7 +9,7 @@ Glint is a local-first macOS screen companion. Point at something and tap **Fn�
 - Runs as a native menu-bar app on macOS.
 - Opens a compact composer next to the pointer from any application.
 - Supports typed questions and hold-to-talk dictation.
-- Sends one compressed screenshot per submitted question.
+- Sends one compressed frame per submitted question, plus a high-resolution close-up of anything you circle.
 - Uses a local Ollama vision model by default, with Anthropic as an optional hosted provider.
 - Gives a direct one- or two-sentence explanation by default and goes deeper when asked.
 - Shows the complete conversational answer beside the cursor.
@@ -28,7 +28,7 @@ Native Swift app ── JPEG + question + focus ──▶ Local TypeScript serve
       └──────── explanation ◀───────────────└── Anthropic Claude
 ```
 
-The native app owns the shortcut, capture, overlays, dictation, speech, and on-screen pointer guidance. The server owns provider credentials, model requests, explanation style, response validation, and health reporting. When one visible location helps, Glint draws a path to it and circles the target with a loop sized to the element. See [DESIGN.md](DESIGN.md) for the full design.
+The native app owns the shortcut, capture, overlays, dictation, speech, pointer drawing, and on-screen pointer guidance. The server owns provider credentials, model requests, explanation style, response validation, and health reporting. When one visible location helps, Glint draws a path to it and circles the target with a loop sized to the element. See [DESIGN.md](DESIGN.md) for the full design.
 
 ## Requirements
 

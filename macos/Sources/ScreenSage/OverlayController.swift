@@ -68,16 +68,26 @@ final class OverlayModel: ObservableObject {
     @Published var focusLocation: CGPoint?
     @Published var target: OverlayTarget?
     @Published var message: String?
+    /// Global (AppKit) points of the circle the person is drawing with the
+    /// pointer during an active interaction, oldest first.
+    @Published var drawnPath: [CGPoint] = []
+    @Published var isDrawingPath = false
 }
 
 @MainActor
 final class OverlayController {
+    /// Overlay panels sit at screen-saver level so they float over every app;
+    /// the prompt panel places itself one level above so typing still works.
+    static let overlayLevel = NSWindow.Level.screenSaver
+
     let model = OverlayModel()
 
     private var panels: [NSPanel] = []
     private var cursorTimer: Timer?
     private var clearTask: Task<Void, Never>?
     private var screenObserver: NSObjectProtocol?
+    private var captureEnabled = false
+    private var drawScreenFrame: CGRect?
 
     func start() {
         guard cursorTimer == nil else { return }
@@ -101,6 +111,8 @@ final class OverlayController {
         clearTask?.cancel()
         cursorTimer?.invalidate()
         cursorTimer = nil
+        captureEnabled = false
+        drawScreenFrame = nil
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
             self.screenObserver = nil
@@ -109,9 +121,69 @@ final class OverlayController {
         panels.removeAll()
     }
 
+    /// While an interaction is open, the overlay takes over the pointer on the
+    /// selected display so a circle can be drawn without the click and drag
+    /// reaching the app underneath. The menu bar, Dock, and other displays
+    /// keep passing events through.
+    func beginDrawSession(on screenFrame: CGRect) {
+        drawScreenFrame = screenFrame
+        captureEnabled = true
+        model.drawnPath = []
+        model.isDrawingPath = false
+        applyCaptureState()
+    }
+
+    /// Stops recording pointer input — called as soon as a question is
+    /// submitted or an interaction is cancelled. The drawn circle itself
+    /// stays visible until the answer arrives.
+    func stopDrawCapture() {
+        captureEnabled = false
+        drawScreenFrame = nil
+        model.isDrawingPath = false
+        applyCaptureState()
+    }
+
+    private func applyCaptureState() {
+        for panel in panels {
+            panel.ignoresMouseEvents = !captureEnabled
+            guard let capture = panel.contentView as? DrawCaptureView else { continue }
+            capture.isEnabled = captureEnabled
+            capture.sessionFrame = drawScreenFrame
+        }
+    }
+
+    fileprivate func handleDraw(_ phase: DrawPathPhase, at point: CGPoint) {
+        guard captureEnabled else { return }
+        switch phase {
+        case .started:
+            guard let frame = drawScreenFrame, frame.contains(point) else { return }
+            model.drawnPath = [point]
+            model.isDrawingPath = true
+        case .moved:
+            guard model.isDrawingPath, model.drawnPath.count < 600,
+                  let last = model.drawnPath.last,
+                  hypot(point.x - last.x, point.y - last.y) > 1.5 else { return }
+            model.drawnPath.append(point)
+        case .ended:
+            guard model.isDrawingPath else { return }
+            model.isDrawingPath = false
+            // A plain click is not a circle: drop it and keep the frozen focus.
+            if model.drawnPath.count < 4 || drawnPathLength(model.drawnPath) < 80 {
+                model.drawnPath = []
+            }
+        }
+    }
+
+    private func drawnPathLength(_ path: [CGPoint]) -> CGFloat {
+        zip(path, path.dropFirst()).reduce(0) { total, pair in
+            total + hypot(pair.1.x - pair.0.x, pair.1.y - pair.0.y)
+        }
+    }
+
     func showMessage(_ message: String, activity: OverlayModel.Activity, for duration: Duration = .seconds(4)) {
         clearTask?.cancel()
         model.focusLocation = nil
+        model.drawnPath = []
         model.target = nil
         model.message = message
         model.activity = activity
@@ -127,6 +199,7 @@ final class OverlayController {
         clearTask?.cancel()
         clearTask = nil
         model.focusLocation = nil
+        model.drawnPath = []
         model.target = nil
         model.message = nil
         model.activity = .idle
@@ -138,6 +211,8 @@ final class OverlayController {
 
     func clearFocus() {
         model.focusLocation = nil
+        model.drawnPath = []
+        model.isDrawingPath = false
     }
 
     func point(
@@ -149,6 +224,7 @@ final class OverlayController {
     ) {
         clearTask?.cancel()
         model.focusLocation = nil
+        model.drawnPath = []
         model.message = nil
         model.activity = .idle
         model.target = OverlayTarget(
@@ -164,21 +240,33 @@ final class OverlayController {
         panels.forEach { $0.orderOut(nil) }
         panels = NSScreen.screens.compactMap { screen in
             guard let id = displayID(for: screen) else { return nil }
-            let panel = NSPanel(
+            let panel = OverlayPanel(
                 contentRect: screen.frame,
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false,
                 screen: screen
             )
-            panel.level = .screenSaver
+            panel.level = OverlayController.overlayLevel
             panel.backgroundColor = .clear
             panel.isOpaque = false
             panel.hasShadow = false
-            panel.ignoresMouseEvents = true
+            panel.ignoresMouseEvents = !captureEnabled
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
             panel.hidesOnDeactivate = false
-            panel.contentView = NSHostingView(rootView: BuddyView(model: model, screenFrame: screen.frame, displayID: id))
+
+            let capture = DrawCaptureView(frame: CGRect(origin: .zero, size: screen.frame.size))
+            capture.isEnabled = captureEnabled
+            capture.sessionFrame = drawScreenFrame
+            capture.onGesture = { [weak self] phase, point in
+                self?.handleDraw(phase, at: point)
+            }
+            let hosting = NSHostingView(rootView: BuddyView(model: model, screenFrame: screen.frame, displayID: id))
+            hosting.frame = capture.bounds
+            hosting.autoresizingMask = [.width, .height]
+            capture.addSubview(hosting)
+            panel.contentView = capture
+
             panel.orderFrontRegardless()
             return panel
         }
@@ -190,6 +278,80 @@ private enum NavigationPhase: Equatable {
     case outward
     case pointing
     case returning
+}
+
+/// Phases of the pointer gesture that draws a circle during an interaction.
+private enum DrawPathPhase {
+    case started
+    case moved
+    case ended
+}
+
+/// Overlay panel that can never become key, so a pointer-down taken for
+/// drawing never steals key status from the prompt panel.
+private final class OverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Hosts the overlay content and, while an interaction is open, takes the
+/// pointer on the selected display so a drawn circle never reaches the app
+/// underneath. Outside `sessionFrame` (other displays, menu bar, Dock) hit
+/// testing returns nil and events keep flowing to whatever is below.
+private final class DrawCaptureView: NSView {
+    var isEnabled = false
+    var sessionFrame: CGRect?
+    var onGesture: ((DrawPathPhase, CGPoint) -> Void)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isEnabled, let sessionFrame, let window else { return nil }
+        let screenPoint = window.convertToScreen(NSRect(origin: point, size: .zero)).origin
+        guard sessionFrame.contains(screenPoint),
+              let screen = window.screen,
+              screen.visibleFrame.contains(screenPoint) else { return nil }
+        return self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        emit(.started, with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        emit(.moved, with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        emit(.ended, with: event)
+    }
+
+    private func emit(_ phase: DrawPathPhase, with event: NSEvent) {
+        guard let window else { return }
+        let screenPoint = window.convertToScreen(
+            NSRect(origin: event.locationInWindow, size: .zero)
+        ).origin
+        onGesture?(phase, screenPoint)
+    }
+}
+
+/// Smooths a hand-drawn polyline the way a marker stroke reads on screen:
+/// quadratic curves through the midpoints keep the person's own wobble
+/// instead of rendering a jagged mouse trail.
+private func smoothedStrokePath(_ points: [CGPoint]) -> Path {
+    var path = Path()
+    guard let first = points.first else { return path }
+    path.move(to: first)
+    guard points.count > 2 else {
+        for point in points.dropFirst() { path.addLine(to: point) }
+        return path
+    }
+    for index in 1..<(points.count - 1) {
+        let current = points[index]
+        let next = points[index + 1]
+        let midpoint = CGPoint(x: (current.x + next.x) / 2, y: (current.y + next.y) / 2)
+        path.addQuadCurve(to: midpoint, control: current)
+    }
+    path.addLine(to: points[points.count - 1])
+    return path
 }
 
 private struct BuddyView: View {
@@ -283,7 +445,12 @@ private struct BuddyView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
-                if let focus = focusPosition {
+                if !model.drawnPath.isEmpty,
+                   model.drawnPath.contains(where: { screenFrame.contains($0) }) {
+                    DrawnPathView(points: model.drawnPath.map(localPoint))
+                }
+
+                if let focus = focusPosition, model.drawnPath.isEmpty {
                     FocusReticle()
                         .position(focus)
                         .transition(.scale(scale: 0.72).combined(with: .opacity))
@@ -397,6 +564,12 @@ private struct BuddyView: View {
             x: min(max(global.x - screenFrame.minX, margin), screenFrame.width - margin),
             y: min(max(screenFrame.maxY - global.y, margin), screenFrame.height - margin)
         )
+    }
+
+    /// Raw global-to-local conversion without clamping, so a hand-drawn path
+    /// keeps its exact shape.
+    private func localPoint(_ global: CGPoint) -> CGPoint {
+        CGPoint(x: global.x - screenFrame.minX, y: screenFrame.maxY - global.y)
     }
 
     private func beginNavigation(to target: OverlayTarget) {
@@ -530,6 +703,34 @@ private struct FocusReticle: View {
         }
         .frame(width: 44, height: 44)
         .shadow(color: Color.cursorBlue.opacity(0.65), radius: 10)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The circle the person drew with the pointer, rendered as a marker stroke:
+/// a translucent fill marks the enclosed area, a white underlay keeps it
+/// legible on any background, and the blue line glows like the rest of Glint.
+private struct DrawnPathView: View {
+    let points: [CGPoint]
+
+    var body: some View {
+        let stroke = smoothedStrokePath(points)
+        ZStack {
+            stroke
+                .fill(Color.cursorBlue.opacity(0.10))
+            stroke
+                .stroke(
+                    Color.white.opacity(0.88),
+                    style: StrokeStyle(lineWidth: 6.5, lineCap: .round, lineJoin: .round)
+                )
+            stroke
+                .stroke(
+                    Color.cursorBlue,
+                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round)
+                )
+                .shadow(color: Color.cursorBlue.opacity(0.55), radius: 6)
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

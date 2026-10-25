@@ -52,6 +52,10 @@ rules:
 const AskRequest = z.object({
   question: z.string().trim().min(1).max(1000),
   image: z.string().startsWith("data:image/jpeg;base64,"),
+  // Optional high-resolution close-up of the area the person circled with
+  // the pointer. It travels beside the full frame so the model can read that
+  // area in more detail than the rest of the page.
+  detail: z.string().startsWith("data:image/jpeg;base64,").optional(),
   focus: z.object({
     x: z.number().min(0).max(1),
     y: z.number().min(0).max(1),
@@ -125,7 +129,11 @@ function imagePayload(dataUrl: string) {
   return encoded;
 }
 
-async function askOllama(question: string, image: string): Promise<z.infer<typeof Guidance>> {
+async function askOllama(
+  question: string,
+  image: string,
+  detail?: string
+): Promise<z.infer<typeof Guidance>> {
   let result: Response;
   try {
     result = await fetch(`${ollamaUrl}/api/chat`, {
@@ -151,7 +159,7 @@ async function askOllama(question: string, image: string): Promise<z.infer<typeo
               SYSTEM_PROMPT +
               ' Reply with JSON only, no prose and no code fences. Shape: {"answer": string, "point": {"x": number, "y": number, "label": string, "radius": number} or null}. x and y are fractions of the image (0,0 top-left, 1,1 bottom-right). Only include a point when one visible location genuinely helps. When you include a point, also include "radius": how far around that point a circle should be drawn, as a fraction of the image shorter side (about 0.02 for a small button, 0.12 for a whole panel), so the circle wraps the actual element. Example: {"answer": "Select Privacy & Security.", "point": {"x": 0.24, "y": 0.38, "label": "Privacy & Security", "radius": 0.04}}',
           },
-          { role: "user", content: question, images: [image] },
+          { role: "user", content: question, images: detail ? [image, detail] : [image] },
         ],
       }),
       signal: AbortSignal.timeout(180_000),
@@ -236,14 +244,20 @@ async function ask(request: IncomingMessage, response: ServerResponse) {
   try {
     const input = AskRequest.parse(await readJson(request));
     const image = imagePayload(input.image);
+    const detail = input.detail ? imagePayload(input.detail) : undefined;
     const question =
       `${input.question}\n\n` +
       `The person is pointing at normalized image position ` +
       `(${input.focus.x.toFixed(4)}, ${input.focus.y.toFixed(4)}). ` +
-      `Treat that exact location as the subject when relevant.`;
+      `Treat that exact location as the subject when relevant.` +
+      (detail
+        ? ` The second image is a high-resolution close-up of the area the ` +
+          `person circled on their screen. Read fine detail from the close-up ` +
+          `and use the full frame for context around it.`
+        : "");
 
     if (provider === "ollama") {
-      json(response, 200, await askOllama(question, image));
+      json(response, 200, await askOllama(question, image, detail));
       return;
     }
 
@@ -266,6 +280,18 @@ async function ask(request: IncomingMessage, response: ServerResponse) {
               type: "image",
               source: { type: "base64", media_type: "image/jpeg", data: image },
             },
+            ...(detail
+              ? [
+                  {
+                    type: "image" as const,
+                    source: {
+                      type: "base64" as const,
+                      media_type: "image/jpeg" as const,
+                      data: detail,
+                    },
+                  },
+                ]
+              : []),
             { type: "text", text: question },
           ],
         },

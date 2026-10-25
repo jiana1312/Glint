@@ -21,6 +21,7 @@ struct APIClient {
     private struct AskRequest: Encodable {
         let question: String
         let image: String
+        let detail: String?
         let focus: ScreenPoint
     }
 
@@ -35,7 +36,12 @@ struct APIClient {
         self.endpoint = endpoint
     }
 
-    func ask(question: String, jpeg: Data, focus: ScreenPoint) async throws -> Guidance {
+    func ask(
+        question: String,
+        jpeg: Data,
+        detailJPEG: Data? = nil,
+        focus: ScreenPoint
+    ) async throws -> Guidance {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -43,6 +49,7 @@ struct APIClient {
         request.httpBody = try JSONEncoder().encode(AskRequest(
             question: question,
             image: "data:image/jpeg;base64,\(jpeg.base64EncodedString())",
+            detail: detailJPEG.map { "data:image/jpeg;base64,\($0.base64EncodedString())" },
             focus: focus
         ))
 
