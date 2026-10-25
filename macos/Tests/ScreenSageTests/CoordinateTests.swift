@@ -25,6 +25,12 @@ import Testing
     #expect(controlOptionTransition(wasPressed: false, flags: [.maskControl, .maskAlternate, .maskShift]) == .none)
 }
 
+@Test func speaksOnlyAfterExplicitConsent() {
+    #expect(!shouldSpeakResponse("Open Settings", whenAllowed: false))
+    #expect(shouldSpeakResponse("Open Settings", whenAllowed: true))
+    #expect(!shouldSpeakResponse("  \n", whenAllowed: true))
+}
+
 @Test func followsReferenceNavigationArcAndTiming() {
     let start = CGPoint(x: 0, y: 0)
     let end = CGPoint(x: 100, y: 0)

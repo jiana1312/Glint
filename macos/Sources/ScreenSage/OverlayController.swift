@@ -105,11 +105,21 @@ final class OverlayController {
         }
     }
 
-    func point(to location: CGPoint, on displayID: CGDirectDisplayID, label: String) {
+    func point(
+        to location: CGPoint,
+        on displayID: CGDirectDisplayID,
+        label: String,
+        answer: String
+    ) {
         clearTask?.cancel()
         model.message = nil
         model.activity = .idle
-        model.target = OverlayTarget(displayID: displayID, location: location, label: label)
+        model.target = OverlayTarget(
+            displayID: displayID,
+            location: location,
+            label: label,
+            answer: answer
+        )
     }
 
     private func rebuildPanels() {
@@ -178,6 +188,11 @@ private struct BuddyView: View {
         navigationPhase == .following ? trackingPosition : flightPosition
     }
 
+    private var guidanceTargetPosition: CGPoint? {
+        guard let target = model.target, target.displayID == displayID else { return nil }
+        return localPosition(for: target.location, margin: 20)
+    }
+
     private var displayedRotation: Double {
         navigationPhase == .following ? -35 : flightRotation
     }
@@ -188,48 +203,55 @@ private struct BuddyView: View {
     }
 
     var body: some View {
-        GeometryReader { _ in
+        GeometryReader { proxy in
             if shouldShow {
-                buddy
-                    .overlay(alignment: .topLeading) {
-                        if let bubbleText {
-                            Text(bubbleText)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white)
-                                .lineLimit(5)
-                                .frame(maxWidth: 320, alignment: .leading)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(Color.cursorBlue)
-                                        .shadow(color: Color.cursorBlue.opacity(0.5), radius: 6)
-                                )
-                                .fixedSize(horizontal: true, vertical: false)
-                                .offset(x: 18, y: 16)
-                                .scaleEffect(navigationText.isEmpty ? 1 : 0.9 + navigationLabelOpacity * 0.1, anchor: .topLeading)
-                                .opacity(navigationText.isEmpty ? 1 : navigationLabelOpacity)
-                                .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
-                        }
-
-                        if isPromptActivity {
-                            DictationHUD(
-                                activity: model.activity,
-                                audioPowerLevel: model.audioPowerLevel,
-                                text: model.dictationText
-                            )
-                            .offset(x: 20, y: 14)
-                            .transition(.scale(scale: 0.88, anchor: .topLeading).combined(with: .opacity))
-                        }
+                ZStack(alignment: .topLeading) {
+                    if let target = guidanceTargetPosition {
+                        GuidanceDrawing(from: trackingPosition, to: target)
                     }
-                    .position(displayPosition)
-                    .animation(
-                        navigationPhase == .following
-                            ? .spring(response: 0.2, dampingFraction: 0.6, blendDuration: 0)
-                            : nil,
-                        value: displayPosition
-                    )
-                    .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
+
+                    buddy
+                        .overlay(alignment: .topLeading) {
+                            if let bubbleText {
+                                Text(bubbleText)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(5)
+                                    .frame(maxWidth: 320, alignment: .leading)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(Color.cursorBlue)
+                                            .shadow(color: Color.cursorBlue.opacity(0.5), radius: 6)
+                                    )
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .offset(x: 18, y: 16)
+                                    .scaleEffect(navigationText.isEmpty ? 1 : 0.9 + navigationLabelOpacity * 0.1, anchor: .topLeading)
+                                    .opacity(navigationText.isEmpty ? 1 : navigationLabelOpacity)
+                                    .transition(.scale(scale: 0.85, anchor: .topLeading).combined(with: .opacity))
+                            }
+
+                            if isPromptActivity {
+                                DictationHUD(
+                                    activity: model.activity,
+                                    audioPowerLevel: model.audioPowerLevel,
+                                    text: model.dictationText
+                                )
+                                .offset(x: 20, y: 14)
+                                .transition(.scale(scale: 0.88, anchor: .topLeading).combined(with: .opacity))
+                            }
+                        }
+                        .position(displayPosition)
+                        .animation(
+                            navigationPhase == .following
+                                ? .spring(response: 0.2, dampingFraction: 0.6, blendDuration: 0)
+                                : nil,
+                            value: displayPosition
+                        )
+                        .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.82), value: model.activity)
@@ -331,8 +353,12 @@ private struct BuddyView: View {
                 try? await Task.sleep(for: .milliseconds(28))
             }
 
+            if !target.answer.isEmpty {
+                navigationText += "\n\(target.answer)"
+            }
+
             do {
-                try await Task.sleep(for: .seconds(3))
+                try await Task.sleep(for: .seconds(7))
             } catch {
                 return
             }
@@ -411,6 +437,42 @@ private struct BuddyView: View {
         navigationText = ""
         navigationLabelOpacity = 0
         flightScale = 1
+    }
+}
+
+private struct GuidanceDrawing: View {
+    let from: CGPoint
+    let to: CGPoint
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Path { path in
+                let distance = hypot(to.x - from.x, to.y - from.y)
+                path.move(to: from)
+                path.addQuadCurve(
+                    to: to,
+                    control: CGPoint(
+                        x: (from.x + to.x) / 2,
+                        y: (from.y + to.y) / 2 - min(distance * 0.2, 80)
+                    )
+                )
+            }
+            .trim(from: 0, to: 0.98)
+            .stroke(
+                Color.cursorBlue.opacity(0.82),
+                style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 7])
+            )
+            .shadow(color: Color.cursorBlue.opacity(0.45), radius: 5)
+
+            Circle()
+                .stroke(Color.cursorBlue, lineWidth: 4)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(Color.cursorBlue.opacity(0.15)))
+                .shadow(color: Color.cursorBlue.opacity(0.65), radius: 10)
+                .position(to)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

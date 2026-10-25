@@ -1,6 +1,6 @@
 # ScreenSage for macOS
 
-A native menu-bar companion that follows the system pointer across displays. It captures the display under the pointer only after a question is submitted, sends one compressed frame to the local ScreenSage server, moves to an optional model-provided point, and speaks the answer with macOS speech synthesis.
+A native menu-bar companion that follows the system pointer across displays. It captures the display under the pointer only after a question is submitted, sends one compressed frame to the local ScreenSage server, and teaches visually with a complete answer plus an optional path and highlighted model-provided point. Spoken answers require explicit opt-in.
 
 ## Build and run
 
@@ -31,7 +31,9 @@ tccutil reset ListenEvent com.screensage.companion
 
 On first launch, allow ScreenSage in **System Settings → Privacy & Security → Input Monitoring**. That is the permission macOS requires for the global Control–Option shortcut; Accessibility is not required. The menu keeps all four permission states current and attaches the shortcut as soon as Input Monitoring is granted.
 
-Tap Control–Option from any app to open the compact cursor-adjacent text composer, or keep holding it to dictate. The cursor-local capsule shows live transcription beside the microphone-responsive waveform; release the keys to submit. When the model identifies a useful point, the companion follows Clicky’s quadratic Bézier flight, labels the target, pauses for three seconds, and returns.
+Tap Control–Option from any app to open the compact cursor-adjacent text composer, or keep holding it to dictate. The cursor-local capsule shows live transcription beside the microphone-responsive waveform; release the keys to submit. When the model identifies a useful point, the companion draws a path and target ring, follows Clicky’s quadratic Bézier flight, shows the label and complete teaching answer, then returns.
+
+The app menu's **Speak responses** toggle is off by default and persists your choice. This is application-level consent rather than a macOS privacy grant because ordinary speech synthesis has no TCC permission prompt. Visual guidance remains complete when spoken output is off.
 
 ## Which model answers
 

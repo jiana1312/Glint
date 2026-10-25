@@ -17,6 +17,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var screenGranted = false
     @Published private(set) var serverModel: String?
     @Published private(set) var serverReady: Bool?
+    @Published private(set) var spokenResponsesAllowed = UserDefaults.standard.bool(
+        forKey: "spokenResponsesAllowed"
+    )
 
     let overlay = OverlayController()
     private lazy var prompt = PromptPanelController { [weak self] question in
@@ -39,6 +42,12 @@ final class AppModel: ObservableObject {
         refreshPermissions()
         watchPermissions()
         refreshServerModel()
+    }
+
+    func setSpokenResponsesAllowed(_ allowed: Bool) {
+        spokenResponsesAllowed = allowed
+        UserDefaults.standard.set(allowed, forKey: "spokenResponsesAllowed")
+        if !allowed { speaker.stopSpeaking(at: .immediate) }
     }
 
     var allPermissionsGranted: Bool {
@@ -322,12 +331,15 @@ final class AppModel: ObservableObject {
                 overlay.point(
                     to: guidanceLocation(point, in: screen.frame),
                     on: id,
-                    label: point.label
+                    label: point.label,
+                    answer: guidance.answer
                 )
             } else {
                 overlay.showMessage(guidance.answer, activity: .speaking, for: .seconds(7))
             }
-            speaker.speak(AVSpeechUtterance(string: guidance.answer))
+            if shouldSpeakResponse(guidance.answer, whenAllowed: spokenResponsesAllowed) {
+                speaker.speak(AVSpeechUtterance(string: guidance.answer))
+            }
         } catch {
             show(error: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
@@ -390,6 +402,8 @@ private struct CompanionMenu: View {
 
             Spacer().frame(height: 12)
             modelPickerRow
+                .padding(.horizontal, 16)
+            spokenResponsesRow
                 .padding(.horizontal, 16)
 
             if model.allPermissionsGranted {
@@ -607,6 +621,27 @@ private struct CompanionMenu: View {
                         .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
                 )
         }
+        .padding(.vertical, 4)
+    }
+
+    private var spokenResponsesRow: some View {
+        Toggle(
+            isOn: Binding(
+                get: { model.spokenResponsesAllowed },
+                set: model.setSpokenResponsesAllowed
+            )
+        ) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Speak responses")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(DS.Colors.textSecondary)
+                Text("Off until you allow it")
+                    .font(.system(size: 10))
+                    .foregroundColor(DS.Colors.textTertiary)
+            }
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
         .padding(.vertical, 4)
     }
 

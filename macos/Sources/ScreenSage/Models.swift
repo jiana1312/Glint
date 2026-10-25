@@ -16,6 +16,11 @@ struct OverlayTarget: Equatable {
     let displayID: CGDirectDisplayID
     let location: CGPoint
     let label: String
+    let answer: String
+}
+
+func shouldSpeakResponse(_ answer: String, whenAllowed isAllowed: Bool) -> Bool {
+    isAllowed && !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 }
 
 func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
