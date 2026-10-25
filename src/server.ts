@@ -58,6 +58,9 @@ const AskRequest = z.object({
   }),
 });
 
+// `radius` is the circle the app draws around the target, as a fraction of
+// the frame's shorter side, so the ring hugs the real element instead of
+// being a fixed size. Omitted responses keep the default ring.
 const Guidance = z.object({
   answer: z.string().trim().min(1).max(2000),
   point: z
@@ -65,6 +68,7 @@ const Guidance = z.object({
       x: z.number().min(0).max(1),
       y: z.number().min(0).max(1),
       label: z.string().trim().min(1).max(80),
+      radius: z.number().min(0.01).max(0.35).optional(),
     })
     .nullable(),
 });
@@ -145,7 +149,7 @@ async function askOllama(question: string, image: string): Promise<z.infer<typeo
             role: "system",
             content:
               SYSTEM_PROMPT +
-              ' Reply with JSON only, no prose and no code fences. Shape: {"answer": string, "point": {"x": number, "y": number, "label": string} or null}. x and y are fractions of the image (0,0 top-left, 1,1 bottom-right). Only include a point when one visible location genuinely helps. Example: {"answer": "Select Privacy & Security.", "point": {"x": 0.24, "y": 0.38, "label": "Privacy & Security"}}',
+              ' Reply with JSON only, no prose and no code fences. Shape: {"answer": string, "point": {"x": number, "y": number, "label": string, "radius": number} or null}. x and y are fractions of the image (0,0 top-left, 1,1 bottom-right). Only include a point when one visible location genuinely helps. When you include a point, also include "radius": how far around that point a circle should be drawn, as a fraction of the image shorter side (about 0.02 for a small button, 0.12 for a whole panel), so the circle wraps the actual element. Example: {"answer": "Select Privacy & Security.", "point": {"x": 0.24, "y": 0.38, "label": "Privacy & Security", "radius": 0.04}}',
           },
           { role: "user", content: question, images: [image] },
         ],
@@ -201,6 +205,7 @@ const LocalGuidance = z.object({
       x: z.number(),
       y: z.number(),
       label: z.string().trim().max(120).optional(),
+      radius: z.number().optional(),
     })
     .nullable()
     .optional(),
@@ -218,6 +223,10 @@ function normalizeLocal(parsed: z.infer<typeof LocalGuidance>): z.infer<typeof G
         y: clamp01(parsed.point.y),
         label:
           (parsed.point.label ?? parsed.label ?? parsed.answer).trim().slice(0, 80) || "Here",
+        // Local models invent radii freely; keep the drawn circle sane.
+        ...(parsed.point.radius !== undefined && Number.isFinite(parsed.point.radius)
+          ? { radius: Math.min(Math.max(parsed.point.radius, 0.01), 0.35) }
+          : {}),
       }
     : null;
   return { answer: parsed.answer.trim().slice(0, 2000), point };
@@ -247,7 +256,8 @@ async function ask(request: IncomingMessage, response: ServerResponse) {
       },
       system:
         SYSTEM_PROMPT +
-        " If one visible location would help, return a normalized point at its center with a short original label. Otherwise return null.",
+        " If one visible location would help, return a normalized point at its center with a short original label. " +
+        "When you return a point, also include `radius`: how far around that point the circle should be drawn, as a fraction of the image's shorter side (about 0.02 for a small button, 0.12 for a whole panel), so the circle wraps the actual element. Otherwise return null.",
       messages: [
         {
           role: "user",

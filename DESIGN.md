@@ -5,7 +5,7 @@
 
 ## Purpose
 
-Glint helps a person ask a short question about the interface currently under their pointer without leaving the active application. It combines a native, cursor-adjacent interaction with a vision model and returns a conversational explanation beside the cursor. When one visible location helps, it draws a path to the target and highlights it. Spoken output is an optional, explicit opt-in.
+Glint helps a person ask a short question about the interface currently under their pointer without leaving the active application. It combines a native, cursor-adjacent interaction with a vision model and returns a conversational explanation beside the cursor. When one visible location helps, it draws a path to the target and circles it with a loop sized to that element. Spoken output is an optional, explicit opt-in.
 
 The design favors a small local process, explicit capture, and macOS platform APIs over broad automation.
 
@@ -79,7 +79,7 @@ An Fn–Option interaction follows this sequence:
 3. Stop screen reading on submission or cancellation.
 4. Send the question, newest compressed JPEG frame, and normalized selected point to the local server.
 5. Decode the explanation and optional normalized target point.
-6. Show the complete answer beside the cursor, separately drawing to the model-selected target when one is returned.
+6. Show the complete answer beside the cursor, separately drawing to the model-selected target and circling it when one is returned.
 7. Speak the answer only when the person has explicitly enabled **Speak responses**.
 
 The app reads the selected display only while an Fn–Option interaction is active, refreshing the local frame until the question is submitted or canceled. Moving the pointer does not change that selection. Only the newest frame is sent with the question and focus point.
@@ -141,7 +141,7 @@ The native request is JSON:
 
 Focus uses normalized image coordinates with `(0, 0)` at the top-left and `(1, 1)` at the bottom-right. It identifies the location selected by the person; it is distinct from the optional point a provider can return for response guidance.
 
-The successful response contains a required human-readable answer and an optional normalized point. Providers return a point only when one visible location genuinely helps; the native app maps it into display coordinates and draws the guidance overlay.
+The successful response contains a required human-readable answer and an optional normalized point. Providers return a point only when one visible location genuinely helps; the native app maps it into display coordinates and draws the guidance overlay. A point may carry an optional radius, expressed as a fraction of the frame's shorter side, that tells the app how tightly the drawn circle should wrap the element; without one the app falls back to a fixed-size ring.
 
 The server rejects malformed input and normalizes provider output before the native app consumes it.
 

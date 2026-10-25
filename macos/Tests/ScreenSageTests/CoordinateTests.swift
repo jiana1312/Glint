@@ -17,6 +17,21 @@ import Testing
     #expect(normalizedScreenPoint(CGPoint(x: -1800, y: 0), in: frame) == ScreenPoint(x: 0, y: 1))
 }
 
+@Test func scalesGuidanceCircleRadiusToDisplayPoints() {
+    let frame = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+    let unlabeled = GuidancePoint(x: 0.25, y: 0.75, label: "Settings")
+    let smallTarget = GuidancePoint(x: 0.25, y: 0.75, label: "Button", radius: 0.05)
+    let largeTarget = GuidancePoint(x: 0.25, y: 0.75, label: "Panel", radius: 2)
+    let tinyTarget = GuidancePoint(x: 0.25, y: 0.75, label: "Icon", radius: -1)
+
+    // The frame's shorter side is 900pt, so radius 0.05 → 0.05 * 900 * 2.
+    #expect(guidanceCircleDiameter(unlabeled, in: frame) == 44)
+    #expect(guidanceCircleDiameter(smallTarget, in: frame) == 90)
+    // Clamps runaway provider radii so the loop stays on the display.
+    #expect(guidanceCircleDiameter(largeTarget, in: frame) == 810)
+    #expect(guidanceCircleDiameter(tinyTarget, in: frame) == 36)
+}
+
 @Test func clampsGuidanceCoordinatesToDisplayBounds() {
     let frame = CGRect(x: 100, y: 200, width: 1000, height: 800)
     let point = GuidancePoint(x: -0.2, y: 1.4, label: "Edge")

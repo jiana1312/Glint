@@ -416,6 +416,7 @@ final class AppModel: ObservableObject {
                     to: guidanceLocation(point, in: requestFrame.screenFrame),
                     on: requestFrame.displayID,
                     label: point.label,
+                    circleDiameter: guidanceCircleDiameter(point, in: requestFrame.screenFrame),
                     answer: guidance.answer
                 )
             } else {

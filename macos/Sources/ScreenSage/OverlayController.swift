@@ -144,6 +144,7 @@ final class OverlayController {
         to location: CGPoint,
         on displayID: CGDirectDisplayID,
         label: String,
+        circleDiameter: CGFloat,
         answer: String
     ) {
         clearTask?.cancel()
@@ -154,7 +155,8 @@ final class OverlayController {
             displayID: displayID,
             location: location,
             label: label,
-            answer: answer
+            answer: answer,
+            circleDiameter: circleDiameter
         )
     }
 
@@ -289,7 +291,11 @@ private struct BuddyView: View {
 
                 if shouldShow {
                     if let target = guidanceTargetPosition {
-                        GuidanceDrawing(from: trackingPosition, to: target)
+                        GuidanceDrawing(
+                            from: trackingPosition,
+                            to: target,
+                            diameter: model.target?.circleDiameter ?? 44
+                        )
                     }
 
                     buddy
@@ -532,6 +538,10 @@ private struct FocusReticle: View {
 private struct GuidanceDrawing: View {
     let from: CGPoint
     let to: CGPoint
+    let diameter: CGFloat
+
+    @State private var drawProgress: CGFloat = 0
+    @State private var loopProgress: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -553,15 +563,69 @@ private struct GuidanceDrawing: View {
             )
             .shadow(color: Color.cursorBlue.opacity(0.45), radius: 5)
 
-            Circle()
-                .stroke(Color.cursorBlue, lineWidth: 4)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.cursorBlue.opacity(0.15)))
-                .shadow(color: Color.cursorBlue.opacity(0.65), radius: 10)
-                .position(to)
+            TargetCircle(
+                diameter: diameter,
+                drawProgress: drawProgress,
+                loopProgress: loopProgress
+            )
+            .position(to)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onAppear {
+            // Draw the circle on the screen the way a marker would: the main
+            // ring first, then the lighter overshoot pass that makes it read
+            // as a loop around the exact element rather than a fixed badge.
+            withAnimation(.easeOut(duration: 0.5)) { drawProgress = 1 }
+            withAnimation(.easeOut(duration: 0.6).delay(0.08)) { loopProgress = 1 }
+        }
+    }
+}
+
+/// The circle itself, drawn on around the guidance target. The second, larger
+/// pass trails the first like a hand-drawn loop, so the annotation reads as
+/// something circled on the screen rather than a static marker.
+private struct TargetCircle: View {
+    let diameter: CGFloat
+    let drawProgress: CGFloat
+    let loopProgress: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.cursorBlue.opacity(0.12))
+                .frame(width: diameter, height: diameter)
+                .opacity(drawProgress)
+
+            Circle()
+                .trim(from: 0, to: drawProgress)
+                .stroke(
+                    Color.white.opacity(0.9),
+                    style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                )
+                .frame(width: diameter, height: diameter)
+                .rotationEffect(.degrees(-10))
+
+            Circle()
+                .trim(from: 0, to: drawProgress)
+                .stroke(
+                    Color.cursorBlue,
+                    style: StrokeStyle(lineWidth: 2, lineCap: .round)
+                )
+                .frame(width: diameter, height: diameter)
+                .rotationEffect(.degrees(-10))
+                .shadow(color: Color.cursorBlue.opacity(0.65), radius: 10)
+
+            Circle()
+                .trim(from: 0.12, to: 0.12 + 0.88 * loopProgress)
+                .stroke(
+                    Color.cursorBlue.opacity(0.55),
+                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                )
+                .frame(width: diameter * 1.12, height: diameter * 1.12)
+                .rotationEffect(.degrees(16))
+        }
+        .allowsHitTesting(false)
     }
 }
 

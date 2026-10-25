@@ -28,7 +28,7 @@ Native Swift app ── JPEG + question + focus ──▶ Local TypeScript serve
       └──────── explanation ◀───────────────└── Anthropic Claude
 ```
 
-The native app owns the shortcut, capture, overlays, dictation, speech, and on-screen pointer guidance. The server owns provider credentials, model requests, explanation style, response validation, and health reporting. When one visible location helps, Glint draws a path to it and highlights the target. See [DESIGN.md](DESIGN.md) for the full design.
+The native app owns the shortcut, capture, overlays, dictation, speech, and on-screen pointer guidance. The server owns provider credentials, model requests, explanation style, response validation, and health reporting. When one visible location helps, Glint draws a path to it and circles the target with a loop sized to the element. See [DESIGN.md](DESIGN.md) for the full design.
 
 ## Requirements
 
