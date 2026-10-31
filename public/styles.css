@@ -13,9 +13,7 @@ body {
   min-width: 20rem;
   min-height: 100vh;
   margin: 0;
-  background:
-    radial-gradient(circle at 85% 8%, var(--color-accent-soft), transparent 24rem),
-    var(--color-bg);
+  background: var(--color-bg);
   font-size: var(--text-base);
   line-height: var(--line-body);
 }
@@ -130,8 +128,7 @@ h2 {
   place-items: center;
   overflow: hidden;
   border-radius: var(--radius-md);
-  background: var(--color-accent);
-  box-shadow: var(--shadow-card);
+  border: var(--border-width) solid var(--color-border);
 }
 
 .brand-mark::before,
@@ -193,13 +190,13 @@ h2 {
 }
 
 .button.primary {
-  color: var(--color-on-accent);
-  background: var(--color-accent);
-  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
 }
 
 .button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-accent) 86%, var(--color-text));
+  background: var(--color-surface-raised);
 }
 
 .button.secondary {
@@ -294,16 +291,6 @@ h2 {
 .hero-visual {
   position: relative;
   padding: var(--space-8) var(--space-4) var(--space-12);
-}
-
-.hero-visual::before {
-  position: absolute;
-  z-index: -1;
-  inset: 2% 0 10%;
-  border-radius: 50%;
-  background: var(--color-accent-soft);
-  filter: blur(var(--space-12));
-  content: "";
 }
 
 .mock-window {

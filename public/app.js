@@ -76,7 +76,7 @@ function welcomePage() {
             <div class="mock-point"><span></span><em>Start here</em></div>
           </div>
         </div>
-        <div class="answer-card"><span class="spark" aria-hidden="true">✦</span><p>The export control is in the upper-right corner of this panel.</p></div>
+        <div class="answer-card"><p>The export control is in the upper-right corner of this panel.</p></div>
       </div>
     </section>
     <section class="trust-strip" id="privacy" aria-labelledby="privacy-title">
