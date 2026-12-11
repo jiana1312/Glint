@@ -5,13 +5,13 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>ScreenSage</string>
+    <string>Glint</string>
     <key>CFBundleIdentifier</key>
     <string>com.screensage.companion</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>ScreenSage</string>
+    <string>Glint</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -22,11 +22,13 @@
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Glint agents add notes, reminders and calendar events only after you allow it.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>ScreenSage listens only while you hold Control–Option to ask a question.</string>
+    <string>Glint listens only while you hold Control–Option to ask a question.</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>ScreenSage captures the display under your pointer only when you ask a question.</string>
+    <string>Glint captures the display under your pointer only when you ask a question.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>ScreenSage turns your held Control–Option question into text for screen guidance.</string>
+    <string>Glint turns your held Control–Option question into text for screen guidance.</string>
 </dict>
 </plist>

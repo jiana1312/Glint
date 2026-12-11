@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glint Brand Kit</title>
+  <style>
+    :root {
+      --black: #050505;
+      --blue: #176bff;
+      --white: #fff;
+      --orange: #ff9f68;
+      --muted: #aaa;
+      --line: #272727;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      color: var(--white);
+      background: var(--black);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1120px, calc(100% - 40px)); margin: auto; padding: 72px 0 96px; }
+    header { display: grid; grid-template-columns: 1fr auto; gap: 32px; align-items: start; margin-bottom: 88px; }
+    h1 { max-width: 760px; margin: 18px 0 20px; font-size: clamp(3.4rem, 8vw, 7.5rem); line-height: .9; letter-spacing: -.075em; }
+    h2 { margin: 0 0 24px; font-size: clamp(2rem, 4vw, 3.5rem); letter-spacing: -.045em; }
+    h3 { margin: 0 0 8px; font-size: 1rem; }
+    p { margin: 0; color: var(--muted); font-size: 1.05rem; line-height: 1.65; }
+    .eyebrow { color: var(--orange); font-size: .78rem; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+    .lead { max-width: 660px; font-size: 1.25rem; }
+    .mark { position: relative; width: 112px; height: 112px; border: 3px solid var(--blue); border-radius: 50%; }
+    .mark::before, .mark::after { content: ""; position: absolute; inset: 20%; border: 1px solid color-mix(in srgb, var(--blue), transparent 35%); border-radius: 50%; }
+    .mark::after { inset: 47% 8%; border-radius: 0; border-width: 1px 0 0; }
+    .spark { position: absolute; left: 50%; top: 50%; width: 38px; height: 34px; background: var(--white); clip-path: polygon(50% 0, 100% 100%, 0 100%); transform: translate(-50%, -48%); }
+    section { padding: 64px 0; border-top: 1px solid var(--line); }
+    .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .swatch { min-height: 240px; padding: 20px; border: 1px solid var(--line); border-radius: 20px; display: flex; flex-direction: column; justify-content: flex-end; }
+    .swatch strong { font-size: 1.1rem; }
+    .swatch span { margin-top: 5px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: .82rem; opacity: .7; }
+    .black { background: var(--black); }
+    .blue { background: var(--blue); }
+    .white { color: var(--black); background: var(--white); }
+    .orange { color: var(--black); background: var(--orange); }
+    .type-grid, .voice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .card { min-height: 230px; padding: 28px; border: 1px solid var(--line); border-radius: 20px; display: flex; flex-direction: column; justify-content: space-between; }
+    .display { font-size: clamp(2.6rem, 5vw, 5rem); font-weight: 750; line-height: .94; letter-spacing: -.06em; }
+    .body-sample { max-width: 460px; color: var(--white); font-size: 1.12rem; line-height: 1.7; }
+    .voice-card { background: #0d0d0d; }
+    .voice-card.good { border-color: var(--blue); }
+    .voice-card.bad { border-color: #333; }
+    .voice-card blockquote { margin: 28px 0 0; font-size: 1.65rem; line-height: 1.25; letter-spacing: -.025em; }
+    .system { display: grid; grid-template-columns: 1.2fr .8fr; gap: 16px; }
+    .system-card { min-height: 360px; padding: 32px; border-radius: 24px; overflow: hidden; }
+    .system-card.primary { color: var(--black); background: var(--white); }
+    .system-card.accent { color: var(--black); background: var(--orange); }
+    .button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; margin-top: 32px; padding: 0 22px; border-radius: 12px; color: var(--white); background: var(--blue); font-weight: 700; }
+    .path { height: 90px; margin-top: 48px; border: 3px solid var(--blue); border-width: 0 0 3px 3px; border-radius: 0 0 0 42px; }
+    footer { padding-top: 64px; color: #747474; font-size: .85rem; }
+    @media (max-width: 760px) {
+      header, .type-grid, .voice-grid, .system { grid-template-columns: 1fr; }
+      .mark { width: 80px; height: 80px; }
+      .swatches { grid-template-columns: 1fr 1fr; }
+      .swatch { min-height: 180px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <div class="eyebrow">Glint / Brand system</div>
+        <h1>Learn it.<br>Don’t just get it.</h1>
+        <p class="lead">A bright, private learning companion that guides you from beside your cursor.</p>
+      </div>
+      <div class="mark" aria-label="Glint mark"><span class="spark"></span></div>
+    </header>
+
+    <section>
+      <h2>Core palette</h2>
+      <div class="swatches">
+        <div class="swatch black"><strong>Ink Black</strong><span>#050505</span></div>
+        <div class="swatch blue"><strong>Electric Blue</strong><span>#176BFF</span></div>
+        <div class="swatch white"><strong>White</strong><span>#FFFFFF</span></div>
+        <div class="swatch orange"><strong>Cantaloupe Orange</strong><span>#FF9F68</span></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Type with clarity</h2>
+      <div class="type-grid">
+        <div class="card"><div class="eyebrow">Display / SF Pro</div><div class="display">Think<br>forward.</div></div>
+        <div class="card"><div class="eyebrow">Body / Inter</div><p class="body-sample">Glint teaches one useful step at a time, checks what happened, and changes its approach when you need another way in.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Sound like a tutor</h2>
+      <div class="voice-grid">
+        <div class="card voice-card good"><div class="eyebrow">Glint says</div><blockquote>“What changes if you move this value first?”</blockquote></div>
+        <div class="card voice-card bad"><div class="eyebrow">Glint avoids</div><blockquote>“The answer is 47.”</blockquote></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Build with restraint</h2>
+      <div class="system">
+        <div class="system-card primary">
+          <div class="eyebrow" style="color: var(--blue)">Primary action</div>
+          <div class="display" style="margin-top: 24px">One clear<br>next step.</div>
+          <span class="button">Ask Glint</span>
+        </div>
+        <div class="system-card accent">
+          <div class="eyebrow" style="color: var(--black)">Guidance</div>
+          <h3 style="margin-top: 24px; font-size: 2rem">Warmth marks progress.</h3>
+          <div class="path"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer>Glint brand kit · Black 55% / White 30% / Blue 10% / Cantaloupe 5%</footer>
+  </main>
+</body>
+</html>

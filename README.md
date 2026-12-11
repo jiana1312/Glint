@@ -1,20 +1,30 @@
 # Glint
 
-Glint is a local-first macOS screen companion. Point at something and tap **Fn–Option** to type a question, or hold the keys to dictate. A circular reticle marks that exact point — or drag with the pointer to draw a circle around the exact area yourself, the way you would with a marker. While a question is open Glint takes the pointer on that display so the drawing never reaches the app underneath, and sends only the newest frame plus a high-resolution close-up of the circled area with the submitted question. Like a temporary marker annotation, the hand-drawn circle fades away on its own a moment after you finish drawing it — but Glint remembers exactly what you circled. The answer is explained conversationally beside the cursor. Spoken answers are optional and disabled until you explicitly enable them.
-
-> The current executable, app bundle, and some source types still use the working name `ScreenSage`. The repository and product name are Glint.
+Glint is a local-first macOS screen companion. Point at something and tap **Fn–Option** to type a question, or hold the keys to dictate. Glint remembers that location without placing a mark over your screen, and only the newest frame is sent with the submitted question. The first time you open it, Glint introduces itself, walks through the four permissions it needs, and remembers that setup on your Mac. The answer is explained conversationally beside the cursor. When one visible location helps, Glint draws a path to it and labels it there, and when a mark explains it faster than words it travels to the spot and strokes that mark onto the screen, looping the control it means or running an arrow between two things. Spoken answers are optional and disabled until you explicitly enable them.
 
 ## What it does
 
 - Runs as a native menu-bar app on macOS.
 - Opens a compact composer next to the pointer from any application.
 - Supports typed questions and hold-to-talk dictation.
-- Sends one compressed frame per submitted question, plus a high-resolution close-up of anything you circle.
-- Uses a local Ollama vision model by default, with Anthropic as an optional hosted provider.
-- Gives a direct one- or two-sentence explanation by default and goes deeper when asked.
+- Captures one compressed frame when summoned and nothing while idle.
+- Introduces itself on first launch and keeps that setup on your Mac.
+- Downloads and runs Qwen3-VL 4B inside Glint through MLX; Ollama is not required.
+- Loads Qwen during app setup so the first lesson does not pay the model cold start.
+- Explains how-to questions as numbered steps, one action per line, and answers everything else in a sentence or two before going deeper when asked.
 - Shows the complete conversational answer beside the cursor.
 - Speaks answers only after you enable **Speak responses** in the app menu.
 - Tracks Input Monitoring, Microphone, Speech Recognition, and Screen Recording permissions in the menu.
+
+## Glint Notes
+
+Hold **Fn** and double-tap **Option** to launch Glint Notes. You can also open `http://127.0.0.1:3000/notes` while the local server is running. Glint Notes stores documents, drawings, generated diagrams, recordings, transcripts, tutoring sessions, and quizzes under the local `glint/` folder.
+
+The study flow is deliberately sequential: record or import a class, transcribe it, create structured notes, learn those notes with Tutor mode, and then generate a quiz. Session quizzes are restricted to concepts the tutor actually marked as taught.
+
+### Plans
+
+Glint Notes includes a Free plan and a **Pro plan for ₹2,000/month**. Pro includes 2,000 screen questions, 100 class recordings, 2,000 tutor messages, and 100 generated quizzes each month. Set `GLINT_PRO_CHECKOUT_URL` to the verified hosted checkout URL and activate `GLINT_PLAN=pro` only after the account or payment system grants the Pro entitlement.
 
 ## Architecture
 
@@ -22,22 +32,20 @@ Glint is a local-first macOS screen companion. Point at something and tap **Fn�
 Fn–Option
       │
       ▼
-Native Swift app ── JPEG + question + focus ──▶ Local TypeScript server
-      ▲                                      │
-      │                                      ├── Ollama vision model
-      └──────── explanation ◀───────────────└── Anthropic Claude
+Native Swift app ── screenshot + question ──▶ bundled MLX runtime ──▶ Qwen3-VL 4B
+      │
+      ├── click-through drawing overlays
+      └── optional local Notes web service / hosted proxy
 ```
 
-The native app owns the shortcut, capture, overlays, dictation, speech, pointer drawing, and on-screen pointer guidance. The server owns provider credentials, model requests, explanation style, response validation, and health reporting. When one visible location helps, Glint draws a path to it and circles the target with a loop sized to the element. See [DESIGN.md](DESIGN.md) for the full design.
+The native app owns the shortcut, one-shot capture, on-device model request, hint ladder, overlays, dictation, speech, first-run setup, and on-screen guidance. Glint downloads Qwen into its own Application Support directory and runs it through the bundled MLX runtime. The TypeScript server supports Glint Notes and the browser prototype; it is not required for native questions. See [DESIGN.md](DESIGN.md) for the full design.
 
 ## Requirements
 
 - macOS 14 or later
-- Xcode toolchain with Swift 6.2 support
-- Node.js and npm
-- One vision provider:
-  - [Ollama](https://ollama.com/) with an image-capable model, or
-  - an Anthropic API key or authenticated `ant` profile
+- Apple silicon for the bundled on-device model
+- Xcode with Swift 6.2 only when building from source
+- Node.js and npm only for the optional Notes web service
 
 Text-only models do not work because every question includes a screenshot.
 
@@ -50,22 +58,9 @@ npm ci
 cp .env.example .env
 ```
 
-### 2. Configure a model
+### 2. Optional Notes provider
 
-For the local path, install and select an Ollama vision model:
-
-```bash
-ollama pull qwen2.5vl:7b
-```
-
-```dotenv
-AI_PROVIDER=ollama
-OLLAMA_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=qwen2.5vl:7b
-PORT=3000
-```
-
-To use Anthropic instead:
+The native app needs no model configuration. Glint downloads its managed Qwen model during setup. Only configure a provider if you run the separate Notes web service; for example:
 
 ```dotenv
 AI_PROVIDER=anthropic
@@ -91,7 +86,7 @@ Create the stable local signing identity once, then build:
 ```bash
 ./macos/setup-signing-identity.sh
 npm run mac:build
-open build/ScreenSage.app
+open build/Glint.app
 ```
 
 The signing identity is for local development only. It keeps macOS privacy grants stable across rebuilds; it does not replace Apple Developer signing or notarization for distribution.

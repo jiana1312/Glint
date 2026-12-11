@@ -3,15 +3,24 @@ set -euo pipefail
 
 ROOT="${0:A:h:h}"
 PACKAGE="$ROOT/macos"
-APP="$ROOT/build/ScreenSage.app"
+APP="$ROOT/build/Glint.app"
+DERIVED_DATA="$PACKAGE/.build/xcode"
 KEYCHAIN="$HOME/Library/Keychains/screensage-signing.keychain-db"
 KEYCHAIN_PASSWORD="screensage-local"
 IDENTITY="${SCREENSAGE_SIGN_ID:-ScreenSage Local Signing}"
-
-swift build --package-path "$PACKAGE" -c release
+cd "$PACKAGE"
+xcodebuild build \
+    -quiet \
+    -scheme Glint \
+    -configuration Release \
+    -destination 'platform=macOS,arch=arm64' \
+    -derivedDataPath "$DERIVED_DATA" \
+    -skipMacroValidation \
+    -skipPackagePluginValidation
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
-cp "$PACKAGE/.build/release/ScreenSage" "$APP/Contents/MacOS/ScreenSage"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$DERIVED_DATA/Build/Products/Release/Glint" "$APP/Contents/MacOS/Glint"
+cp -R "$DERIVED_DATA/Build/Products/Release/"*.bundle "$APP/Contents/Resources/"
 cp "$PACKAGE/Resources/Info.plist" "$APP/Contents/Info.plist"
 
 # A stable signature keeps Input Monitoring, Microphone, Speech Recognition, and

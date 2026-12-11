@@ -18,7 +18,7 @@ final class SpeechTranscriber {
             case .speechUnavailable:
                 "Speech recognition is unavailable right now."
             case .audioUnavailable:
-                "ScreenSage could not start the microphone."
+                "Glint could not start the microphone."
             }
         }
     }

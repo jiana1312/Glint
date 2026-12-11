@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glint Company</title>
+  <link rel="stylesheet" href="/company.css">
+</head>
+<body>
+  <header>
+    <div><span class="mark">G</span><strong>Glint Company</strong></div>
+    <span class="private">Local only</span>
+  </header>
+  <main>
+    <section class="hero">
+      <p class="eyebrow">Current focus</p>
+      <textarea id="focus" aria-label="Current company focus"></textarea>
+      <button id="save">Save company state</button>
+      <span id="saved" role="status"></span>
+    </section>
+
+    <section aria-labelledby="metrics-title">
+      <h2 id="metrics-title">Signals</h2>
+      <div id="metrics" class="metrics"></div>
+    </section>
+
+    <section aria-labelledby="work-title">
+      <div class="section-heading"><h2 id="work-title">Build, grow, earn</h2><button id="add-task" class="quiet">Add task</button></div>
+      <div id="tasks" class="tasks"></div>
+    </section>
+
+    <section class="operator" aria-labelledby="operator-title">
+      <p class="eyebrow">Private operator</p>
+      <h2 id="operator-title">What should Glint do next?</h2>
+      <form id="operator-form">
+        <input id="question" maxlength="1000" placeholder="Ask about launch, growth, pricing, or priorities" required>
+        <button>Ask</button>
+      </form>
+      <p id="answer" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="notes-title">
+      <h2 id="notes-title">Founder notes</h2>
+      <textarea id="notes" class="notes" placeholder="Decisions, customer feedback, open questions"></textarea>
+    </section>
+  </main>
+  <script type="module" src="/company.js"></script>
+</body>
+</html>

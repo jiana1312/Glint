@@ -12,8 +12,11 @@ final class PromptPanelController {
         self.onCancel = onCancel
     }
 
-    func show() {
-        let size = CGSize(width: 392, height: 64)
+    func show(
+        placeholder: String = "Ask about anything on this screen",
+        showsAnswerOverride: Bool = false
+    ) {
+        let size = CGSize(width: showsAnswerOverride ? 480 : 392, height: 64)
         let cursor = NSEvent.mouseLocation
         let screen = screenContaining(cursor)
         let visible = screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
@@ -38,6 +41,8 @@ final class PromptPanelController {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.contentView = NSHostingView(rootView: PromptView(
+            placeholder: placeholder,
+            showsAnswerOverride: showsAnswerOverride,
             onSubmit: { [weak self] question in
                 self?.dismiss()
                 self?.onSubmit(question)
@@ -68,6 +73,8 @@ private struct PromptView: View {
     @State private var question = ""
     @FocusState private var focused: Bool
 
+    let placeholder: String
+    let showsAnswerOverride: Bool
     let onSubmit: (String) -> Void
     let onCancel: () -> Void
 
@@ -81,13 +88,21 @@ private struct PromptView: View {
                 .frame(width: 32, height: 32)
                 .background(DS.Colors.accent.opacity(0.16), in: Circle())
 
-            TextField("Ask about anything on this screen", text: $question)
+            TextField(placeholder, text: $question)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(DS.Colors.textPrimary)
                 .focused($focused)
                 .onSubmit(submit)
                 .accessibilityLabel("Question about the screen")
+
+            if showsAnswerOverride {
+                Button("Show me") { onSubmit("show me") }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(DS.Colors.textSecondary)
+                    .accessibilityHint("Shows the full answer with an explanation")
+            }
 
             Button(action: submit) {
                 HStack(spacing: DS.Spacing.xs) {
@@ -108,7 +123,7 @@ private struct PromptView: View {
             .accessibilityLabel("Ask")
         }
         .padding(.horizontal, DS.Spacing.md)
-        .frame(width: 392, height: 64)
+        .frame(width: showsAnswerOverride ? 480 : 392, height: 64)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(DS.Colors.surface1.opacity(0.97))

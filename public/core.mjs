@@ -6,6 +6,7 @@ export const defaultState = Object.freeze({
     hasSeenWelcome: false,
   },
   messages: [],
+  lessonId: null,
 });
 
 export function clampPoint(point) {
@@ -57,5 +58,6 @@ export function normalizeState(value) {
       hasSeenWelcome: value.preferences.hasSeenWelcome === true,
     },
     messages: trimMessages(value.messages),
+    lessonId: typeof value.lessonId === "string" ? value.lessonId : null,
   };
 }

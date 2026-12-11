@@ -62,5 +62,6 @@ test("normalizeState applies safe defaults and caps history", () => {
     version: 1,
     preferences: { speakAnswers: false, autoCapture: false, hasSeenWelcome: true },
     messages: messages.slice(-40),
+    lessonId: null,
   });
 });

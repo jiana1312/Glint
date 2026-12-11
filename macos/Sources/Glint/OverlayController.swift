@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 func navigationDuration(for distance: CGFloat) -> TimeInterval {
-    min(max(TimeInterval(distance / 800), 0.6), 1.4)
+    min(max(TimeInterval(distance / 4_000), 0.15), 0.25)
 }
 
 func navigationBezierPoint(from start: CGPoint, to end: CGPoint, progress: CGFloat) -> CGPoint {
@@ -65,16 +65,14 @@ final class OverlayModel: ObservableObject {
     @Published var activity: Activity = .idle
     @Published var audioPowerLevel: CGFloat = 0
     @Published var dictationText = ""
-    @Published var focusLocation: CGPoint?
     @Published var target: OverlayTarget?
     @Published var message: String?
-    /// Global (AppKit) points of the circle the person is drawing with the
-    /// pointer during an active interaction, oldest first.
-    @Published var drawnPath: [CGPoint] = []
-    @Published var isDrawingPath = false
-    /// 1 while the drawn circle should be visible, animating to 0 when it
-    /// fades away on its own the way a marker stroke lifts off the screen.
-    @Published var drawnPathOpacity: Double = 1
+    /// The line streamed onto the cursor during the first-run walkthrough.
+    /// Nil whenever the walkthrough is not running.
+    @Published var onboardingPrompt: String?
+    /// Icon shown beside that line: the shortcut reminder belongs on the
+    /// invitation, not on the greeting.
+    @Published var onboardingPromptIcon: String?
 }
 
 @MainActor
@@ -88,10 +86,7 @@ final class OverlayController {
     private var panels: [NSPanel] = []
     private var cursorTimer: Timer?
     private var clearTask: Task<Void, Never>?
-    private var strokeFadeTask: Task<Void, Never>?
     private var screenObserver: NSObjectProtocol?
-    private var captureEnabled = false
-    private var drawScreenFrame: CGRect?
 
     func start() {
         guard cursorTimer == nil else { return }
@@ -113,11 +108,8 @@ final class OverlayController {
 
     func stop() {
         clearTask?.cancel()
-        strokeFadeTask?.cancel()
         cursorTimer?.invalidate()
         cursorTimer = nil
-        captureEnabled = false
-        drawScreenFrame = nil
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
             self.screenObserver = nil
@@ -126,95 +118,24 @@ final class OverlayController {
         panels.removeAll()
     }
 
-    /// While an interaction is open, the overlay takes over the pointer on the
-    /// selected display so a circle can be drawn without the click and drag
-    /// reaching the app underneath. The menu bar, Dock, and other displays
-    /// keep passing events through.
-    func beginDrawSession(on screenFrame: CGRect) {
-        drawScreenFrame = screenFrame
-        captureEnabled = true
-        strokeFadeTask?.cancel()
-        model.drawnPath = []
-        model.isDrawingPath = false
-        model.drawnPathOpacity = 1
-        applyCaptureState()
+    /// Starts a first-run line on the cursor that `appendOnboardingPrompt`
+    /// then fills in a character at a time, so the companion reads as if it is
+    /// talking.
+    func presentOnboardingPrompt(icon: String? = "keyboard") {
+        model.onboardingPromptIcon = icon
+        model.onboardingPrompt = ""
     }
 
-    /// Stops recording pointer input — called as soon as a question is
-    /// submitted or an interaction is cancelled. The drawn circle fades out
-    /// on its own shortly after the stroke ends; its path data is kept until
-    /// the answer arrives so the close-up stays accurate.
-    func stopDrawCapture() {
-        captureEnabled = false
-        drawScreenFrame = nil
-        model.isDrawingPath = false
-        applyCaptureState()
+    func appendOnboardingPrompt(_ text: String) {
+        model.onboardingPrompt = (model.onboardingPrompt ?? "") + text
     }
 
-    private func applyCaptureState() {
-        for panel in panels {
-            panel.ignoresMouseEvents = !captureEnabled
-            guard let capture = panel.contentView as? DrawCaptureView else { continue }
-            capture.isEnabled = captureEnabled
-            capture.sessionFrame = drawScreenFrame
-        }
-    }
-
-    fileprivate func handleDraw(_ phase: DrawPathPhase, at point: CGPoint) {
-        guard captureEnabled else { return }
-        switch phase {
-        case .started:
-            guard let frame = drawScreenFrame, frame.contains(point) else { return }
-            strokeFadeTask?.cancel()
-            model.drawnPathOpacity = 1
-            model.drawnPath = [point]
-            model.isDrawingPath = true
-        case .moved:
-            guard model.isDrawingPath, model.drawnPath.count < 600,
-                  let last = model.drawnPath.last,
-                  hypot(point.x - last.x, point.y - last.y) > 1.5 else { return }
-            model.drawnPath.append(point)
-        case .ended:
-            guard model.isDrawingPath else { return }
-            model.isDrawingPath = false
-            // A plain click is not a circle: drop it and keep the frozen focus.
-            if model.drawnPath.count < 4 || drawnPathLength(model.drawnPath) < 80 {
-                model.drawnPath = []
-                return
-            }
-            // Like Clicky's marker, the circle lifts off the screen on its
-            // own after a beat. The path data survives until the question is
-            // submitted so the close-up still captures the circled area.
-            scheduleStrokeFade()
-        }
-    }
-
-    /// Fades the drawn circle out shortly after the stroke ends, the way a
-    /// temporary marker annotation lifts off the screen in Clicky. The path
-    /// itself is kept; only its visibility animates away.
-    private func scheduleStrokeFade() {
-        strokeFadeTask?.cancel()
-        strokeFadeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.4))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.5)) {
-                self?.model.drawnPathOpacity = 0
-            }
-        }
-    }
-
-    private func drawnPathLength(_ path: [CGPoint]) -> CGFloat {
-        zip(path, path.dropFirst()).reduce(0) { total, pair in
-            total + hypot(pair.1.x - pair.0.x, pair.1.y - pair.0.y)
-        }
+    func dismissOnboardingPrompt() {
+        model.onboardingPrompt = nil
     }
 
     func showMessage(_ message: String, activity: OverlayModel.Activity, for duration: Duration = .seconds(4)) {
         clearTask?.cancel()
-        strokeFadeTask?.cancel()
-        model.focusLocation = nil
-        model.drawnPath = []
-        model.drawnPathOpacity = 1
         model.target = nil
         model.message = message
         model.activity = activity
@@ -229,39 +150,24 @@ final class OverlayController {
     func dismissResponse() {
         clearTask?.cancel()
         clearTask = nil
-        strokeFadeTask?.cancel()
-        model.focusLocation = nil
-        model.drawnPath = []
-        model.drawnPathOpacity = 1
         model.target = nil
         model.message = nil
         model.activity = .idle
     }
 
-    func focus(at location: CGPoint) {
-        model.focusLocation = location
-    }
-
-    func clearFocus() {
-        strokeFadeTask?.cancel()
-        model.focusLocation = nil
-        model.drawnPath = []
-        model.isDrawingPath = false
-        model.drawnPathOpacity = 1
-    }
-
+    /// Draws the companion to a point the model chose and shows the label with
+    /// the answer. When the model also returned pen paths, the companion
+    /// strokes those paths on screen once it lands, so the mark itself carries
+    /// the explanation.
     func point(
         to location: CGPoint,
         on displayID: CGDirectDisplayID,
         label: String,
-        circleDiameter: CGFloat,
-        answer: String
+        answer: String,
+        strokes: [[CGPoint]] = [],
+        debugText: String? = nil
     ) {
         clearTask?.cancel()
-        strokeFadeTask?.cancel()
-        model.focusLocation = nil
-        model.drawnPath = []
-        model.drawnPathOpacity = 1
         model.message = nil
         model.activity = .idle
         model.target = OverlayTarget(
@@ -269,7 +175,8 @@ final class OverlayController {
             location: location,
             label: label,
             answer: answer,
-            circleDiameter: circleDiameter
+            debugText: debugText,
+            strokes: strokes
         )
     }
 
@@ -288,21 +195,16 @@ final class OverlayController {
             panel.backgroundColor = .clear
             panel.isOpaque = false
             panel.hasShadow = false
-            panel.ignoresMouseEvents = !captureEnabled
+            // The overlay is a pure drawing surface: it never takes the
+            // pointer, so clicks and drags always reach the app underneath.
+            panel.ignoresMouseEvents = true
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
             panel.hidesOnDeactivate = false
 
-            let capture = DrawCaptureView(frame: CGRect(origin: .zero, size: screen.frame.size))
-            capture.isEnabled = captureEnabled
-            capture.sessionFrame = drawScreenFrame
-            capture.onGesture = { [weak self] phase, point in
-                self?.handleDraw(phase, at: point)
-            }
             let hosting = NSHostingView(rootView: BuddyView(model: model, screenFrame: screen.frame, displayID: id))
-            hosting.frame = capture.bounds
+            hosting.frame = CGRect(origin: .zero, size: screen.frame.size)
             hosting.autoresizingMask = [.width, .height]
-            capture.addSubview(hosting)
-            panel.contentView = capture
+            panel.contentView = hosting
 
             panel.orderFrontRegardless()
             return panel
@@ -317,78 +219,11 @@ private enum NavigationPhase: Equatable {
     case returning
 }
 
-/// Phases of the pointer gesture that draws a circle during an interaction.
-private enum DrawPathPhase {
-    case started
-    case moved
-    case ended
-}
-
-/// Overlay panel that can never become key, so a pointer-down taken for
-/// drawing never steals key status from the prompt panel.
+/// Overlay panel that can never become key, so the overlay never interrupts
+/// typing in whatever the person is actually working in.
 private final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
-}
-
-/// Hosts the overlay content and, while an interaction is open, takes the
-/// pointer on the selected display so a drawn circle never reaches the app
-/// underneath. Outside `sessionFrame` (other displays, menu bar, Dock) hit
-/// testing returns nil and events keep flowing to whatever is below.
-private final class DrawCaptureView: NSView {
-    var isEnabled = false
-    var sessionFrame: CGRect?
-    var onGesture: ((DrawPathPhase, CGPoint) -> Void)?
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard isEnabled, let sessionFrame, let window else { return nil }
-        let screenPoint = window.convertToScreen(NSRect(origin: point, size: .zero)).origin
-        guard sessionFrame.contains(screenPoint),
-              let screen = window.screen,
-              screen.visibleFrame.contains(screenPoint) else { return nil }
-        return self
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        emit(.started, with: event)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        emit(.moved, with: event)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        emit(.ended, with: event)
-    }
-
-    private func emit(_ phase: DrawPathPhase, with event: NSEvent) {
-        guard let window else { return }
-        let screenPoint = window.convertToScreen(
-            NSRect(origin: event.locationInWindow, size: .zero)
-        ).origin
-        onGesture?(phase, screenPoint)
-    }
-}
-
-/// Smooths a hand-drawn polyline the way a marker stroke reads on screen:
-/// quadratic curves through the midpoints keep the person's own wobble
-/// instead of rendering a jagged mouse trail.
-private func smoothedStrokePath(_ points: [CGPoint]) -> Path {
-    var path = Path()
-    guard let first = points.first else { return path }
-    path.move(to: first)
-    guard points.count > 2 else {
-        for point in points.dropFirst() { path.addLine(to: point) }
-        return path
-    }
-    for index in 1..<(points.count - 1) {
-        let current = points[index]
-        let next = points[index + 1]
-        let midpoint = CGPoint(x: (current.x + next.x) / 2, y: (current.y + next.y) / 2)
-        path.addQuadCurve(to: midpoint, control: current)
-    }
-    path.addLine(to: points[points.count - 1])
-    return path
 }
 
 private struct BuddyView: View {
@@ -403,6 +238,12 @@ private struct BuddyView: View {
     @State private var navigationText = ""
     @State private var navigationLabelOpacity = 0.0
     @State private var navigationTask: Task<Void, Never>?
+    /// The pen paths for the answer being pointed at, in this screen's
+    /// coordinates, and how far each one has been stroked in. Held locally so
+    /// the drawing can fade with the label before the companion flies back.
+    @State private var drawnPaths: [[CGPoint]] = []
+    @State private var strokeProgress: [CGFloat] = []
+    @State private var drawingOpacity = 1.0
 
     private var isCursorScreen: Bool { screenFrame.contains(model.cursor) }
     private var isTargetScreen: Bool { model.target?.displayID == displayID }
@@ -423,11 +264,6 @@ private struct BuddyView: View {
 
     private var displayPosition: CGPoint {
         navigationPhase == .following ? trackingPosition : flightPosition
-    }
-
-    private var focusPosition: CGPoint? {
-        guard let focus = model.focusLocation, screenFrame.contains(focus) else { return nil }
-        return localPosition(for: focus, margin: 24)
     }
 
     private var guidanceTargetPosition: CGPoint? {
@@ -482,25 +318,21 @@ private struct BuddyView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
-                if !model.drawnPath.isEmpty,
-                   model.drawnPath.contains(where: { screenFrame.contains($0) }) {
-                    DrawnPathView(points: model.drawnPath.map(localPoint))
-                        .opacity(model.drawnPathOpacity)
-                }
-
-                if let focus = focusPosition, model.drawnPath.isEmpty {
-                    FocusReticle()
-                        .position(focus)
-                        .transition(.scale(scale: 0.72).combined(with: .opacity))
-                }
-
                 if shouldShow {
+                    if model.target?.debugText != nil {
+                        CoordinateDebugGrid()
+                    }
                     if let target = guidanceTargetPosition {
-                        GuidanceDrawing(
-                            from: trackingPosition,
-                            to: target,
-                            diameter: model.target?.circleDiameter ?? 44
-                        )
+                        GuidanceDrawing(from: trackingPosition, to: target)
+                        if let debugText = model.target?.debugText {
+                            VisualDebugMarker(text: debugText)
+                                .position(target)
+                        }
+                    }
+
+                    if !drawnPaths.isEmpty {
+                        DrawingStrokes(paths: drawnPaths, progress: strokeProgress)
+                            .opacity(drawingOpacity)
                     }
 
                     buddy
@@ -528,15 +360,16 @@ private struct BuddyView: View {
                                 .offset(floatingContentOffset)
                                 .transition(.scale(scale: 0.92, anchor: transitionAnchor).combined(with: .opacity))
                             }
+
+                            if let prompt = model.onboardingPrompt, !prompt.isEmpty {
+                                OnboardingPromptCard(text: prompt, hintIcon: model.onboardingPromptIcon)
+                                    .offset(floatingContentOffset)
+                                    .transition(.scale(scale: 0.92, anchor: transitionAnchor).combined(with: .opacity))
+                            }
                         }
                         .position(displayPosition)
-                        .animation(
-                            navigationPhase == .following
-                                ? .spring(response: 0.2, dampingFraction: 0.6, blendDuration: 0)
-                                : nil,
-                            value: displayPosition
-                        )
-                        .animation(.spring(response: 0.25, dampingFraction: 0.78), value: model.message)
+                        .animation(navigationPhase == .following ? .easeOut(duration: 0.2) : nil, value: displayPosition)
+                        .animation(.easeOut(duration: 0.2), value: model.message)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -563,12 +396,12 @@ private struct BuddyView: View {
     private var buddy: some View {
         ZStack {
             CursorTriangle()
-                .fill(Color.cursorBlue)
+                .fill(Color.glintAccent)
                 .frame(width: 16, height: 16)
                 .rotationEffect(.degrees(displayedRotation))
                 .scaleEffect(flightScale)
                 .shadow(
-                    color: .cursorBlue,
+                    color: .glintAccent,
                     radius: 8 + (flightScale - 1) * 20
                 )
                 .opacity(
@@ -590,7 +423,7 @@ private struct BuddyView: View {
 
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(Color.cursorBlue)
+                .foregroundStyle(Color.glintAccent)
                 .opacity(model.activity == .failed ? 1 : 0)
         }
         .frame(width: 16, height: 16)
@@ -604,9 +437,9 @@ private struct BuddyView: View {
         )
     }
 
-    /// Raw global-to-local conversion without clamping, so a hand-drawn path
-    /// keeps its exact shape.
-    private func localPoint(_ global: CGPoint) -> CGPoint {
+    /// Unlike the cursor, a drawn stroke keeps its shape to the very edge of
+    /// the screen: clamping its points would squash the mark.
+    private func localDrawingPoint(_ global: CGPoint) -> CGPoint {
         CGPoint(x: global.x - screenFrame.minX, y: screenFrame.maxY - global.y)
     }
 
@@ -625,6 +458,11 @@ private struct BuddyView: View {
         )
         flightPosition = start
         navigationPhase = .outward
+        // Every stroke starts invisible so the mark is drawn on arrival, not
+        // carried in with the flight.
+        drawnPaths = target.strokes.map { stroke in stroke.map(localDrawingPoint) }
+        strokeProgress = Array(repeating: 0, count: drawnPaths.count)
+        drawingOpacity = 1
 
         navigationTask = Task { @MainActor in
             guard await fly(from: start, to: destination) else {
@@ -635,6 +473,18 @@ private struct BuddyView: View {
             navigationPhase = .pointing
             flightRotation = -35
             flightScale = 1
+
+            // The mark goes down before the companion names it, one stroke at
+            // a time the way a pen would move, so the explanation arrives
+            // drawn rather than only described.
+            for index in strokeProgress.indices {
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    strokeProgress[index] = 1
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+
             for character in target.label {
                 guard !Task.isCancelled else { return }
                 navigationText.append(character)
@@ -653,6 +503,7 @@ private struct BuddyView: View {
             }
             withAnimation(.easeOut(duration: 0.3)) {
                 navigationLabelOpacity = 0
+                drawingOpacity = 0
             }
 
             let returnDestination = trackingPosition
@@ -715,6 +566,9 @@ private struct BuddyView: View {
         navigationText = ""
         navigationLabelOpacity = 0
         flightScale = 1
+        drawnPaths = []
+        strokeProgress = []
+        drawingOpacity = 1
         model.target = nil
         model.message = nil
     }
@@ -726,61 +580,142 @@ private struct BuddyView: View {
         navigationText = ""
         navigationLabelOpacity = 0
         flightScale = 1
+        drawnPaths = []
+        strokeProgress = []
+        drawingOpacity = 1
     }
 }
 
-private struct FocusReticle: View {
+/// The invitation shown on the cursor at the end of the first-run walkthrough,
+/// asking the person to try the shortcut for themselves.
+private struct OnboardingPromptCard: View {
+    let text: String
+    var hintIcon: String?
+
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color.cursorBlue.opacity(0.12))
-            Circle()
-                .stroke(Color.white.opacity(0.9), lineWidth: 4)
-            Circle()
-                .stroke(Color.cursorBlue, lineWidth: 2)
+        HStack(spacing: DS.Spacing.sm) {
+            if let hintIcon {
+                Image(systemName: hintIcon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DS.Colors.accentText)
+            }
+
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(DS.Colors.textPrimary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: 44, height: 44)
-        .shadow(color: Color.cursorBlue.opacity(0.65), radius: 10)
+        .frame(width: 268, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
+                .fill(DS.Colors.surface1.opacity(0.97))
+                .overlay {
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
+                        .stroke(DS.Colors.borderSubtle.opacity(0.8), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.34), radius: 16, y: 7)
+        )
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The marks the model drew to explain its answer. Each path animates in on
+/// its own, so the explanation looks drawn rather than pasted on.
+private struct DrawingStrokes: View {
+    let paths: [[CGPoint]]
+    let progress: [CGFloat]
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(paths.indices, id: \.self) { index in
+                PenStroke(points: paths[index])
+                    .trim(from: 0, to: progress.indices.contains(index) ? progress[index] : 0)
+                    .stroke(
+                        Color.glintAccent,
+                        style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
+                    )
+                    .shadow(color: Color.glintAccent.opacity(0.35), radius: 4)
+            }
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-}    /// The circle the person drew with the pointer, rendered as a marker stroke:
-    /// a translucent fill marks the enclosed area, a white underlay keeps it
-    /// legible on any background, and the blue line glows like the rest of Glint.
-    /// Like a temporary marker annotation, it fades away on its own shortly
-    /// after the stroke ends while the path data is kept for the close-up.
-private struct DrawnPathView: View {
+}
+
+private struct VisualDebugMarker: View {
+    let text: String
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.glintAccent, lineWidth: 1).frame(width: 28, height: 28)
+            Rectangle().fill(Color.glintAccent).frame(width: 38, height: 1)
+            Rectangle().fill(Color.glintAccent).frame(width: 1, height: 38)
+            Text(text)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(DS.Colors.textPrimary)
+                .padding(5)
+                .background(DS.Colors.surface1.opacity(0.95), in: RoundedRectangle(cornerRadius: 4))
+                .offset(y: 34)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct CoordinateDebugGrid: View {
+    var body: some View {
+        Canvas { context, size in
+            var path = Path()
+            stride(from: CGFloat.zero, through: size.width, by: 100).forEach { x in
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            stride(from: CGFloat.zero, through: size.height, by: 100).forEach { y in
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            context.stroke(path, with: .color(Color.glintAccent.opacity(0.28)), lineWidth: 0.5)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A pen path rounded through the model's points, so a handful of them reads
+/// as a hand-drawn mark instead of a polygon.
+private struct PenStroke: Shape {
     let points: [CGPoint]
 
-    var body: some View {
-        let stroke = smoothedStrokePath(points)
-        ZStack {
-            stroke
-                .fill(Color.cursorBlue.opacity(0.10))
-            stroke
-                .stroke(
-                    Color.white.opacity(0.88),
-                    style: StrokeStyle(lineWidth: 6.5, lineCap: .round, lineJoin: .round)
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            guard let first = points.first, let last = points.last else { return }
+            path.move(to: first)
+            guard points.count > 2 else {
+                path.addLine(to: last)
+                return
+            }
+            for index in 1..<points.count {
+                let previous = points[index - 1]
+                let current = points[index]
+                path.addQuadCurve(
+                    to: CGPoint(x: (previous.x + current.x) / 2, y: (previous.y + current.y) / 2),
+                    control: previous
                 )
-            stroke
-                .stroke(
-                    Color.cursorBlue,
-                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round)
-                )
-                .shadow(color: Color.cursorBlue.opacity(0.55), radius: 6)
+            }
+            path.addLine(to: last)
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
+/// The dashed arc the companion flies along to reach the point the model chose.
+/// The arc lands exactly on the target, so the label and the companion's
+/// resting position mark the location without circling it.
 private struct GuidanceDrawing: View {
     let from: CGPoint
     let to: CGPoint
-    let diameter: CGFloat
-
-    @State private var drawProgress: CGFloat = 0
-    @State private var loopProgress: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -797,74 +732,13 @@ private struct GuidanceDrawing: View {
             }
             .trim(from: 0, to: 0.98)
             .stroke(
-                Color.cursorBlue.opacity(0.82),
+                Color.glintAccent.opacity(0.82),
                 style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 7])
             )
-            .shadow(color: Color.cursorBlue.opacity(0.45), radius: 5)
-
-            TargetCircle(
-                diameter: diameter,
-                drawProgress: drawProgress,
-                loopProgress: loopProgress
-            )
-            .position(to)
+            .shadow(color: Color.glintAccent.opacity(0.3), radius: 4)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear {
-            // Draw the circle on the screen the way a marker would: the main
-            // ring first, then the lighter overshoot pass that makes it read
-            // as a loop around the exact element rather than a fixed badge.
-            withAnimation(.easeOut(duration: 0.5)) { drawProgress = 1 }
-            withAnimation(.easeOut(duration: 0.6).delay(0.08)) { loopProgress = 1 }
-        }
-    }
-}
-
-/// The circle itself, drawn on around the guidance target. The second, larger
-/// pass trails the first like a hand-drawn loop, so the annotation reads as
-/// something circled on the screen rather than a static marker.
-private struct TargetCircle: View {
-    let diameter: CGFloat
-    let drawProgress: CGFloat
-    let loopProgress: CGFloat
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color.cursorBlue.opacity(0.12))
-                .frame(width: diameter, height: diameter)
-                .opacity(drawProgress)
-
-            Circle()
-                .trim(from: 0, to: drawProgress)
-                .stroke(
-                    Color.white.opacity(0.9),
-                    style: StrokeStyle(lineWidth: 4, lineCap: .round)
-                )
-                .frame(width: diameter, height: diameter)
-                .rotationEffect(.degrees(-10))
-
-            Circle()
-                .trim(from: 0, to: drawProgress)
-                .stroke(
-                    Color.cursorBlue,
-                    style: StrokeStyle(lineWidth: 2, lineCap: .round)
-                )
-                .frame(width: diameter, height: diameter)
-                .rotationEffect(.degrees(-10))
-                .shadow(color: Color.cursorBlue.opacity(0.65), radius: 10)
-
-            Circle()
-                .trim(from: 0.12, to: 0.12 + 0.88 * loopProgress)
-                .stroke(
-                    Color.cursorBlue.opacity(0.55),
-                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                )
-                .frame(width: diameter * 1.12, height: diameter * 1.12)
-                .rotationEffect(.degrees(16))
-        }
-        .allowsHitTesting(false)
     }
 }
 
@@ -874,32 +748,62 @@ private struct ResponseCard: View {
     let isError: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-            if let title, !title.isEmpty {
-                HStack(spacing: DS.Spacing.sm) {
-                    Image(systemName: "scope")
-                    Text(title)
-                }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(DS.Colors.accentText)
-            } else if isError {
+        VStack(alignment: .leading, spacing: 12) {
+            if isError {
                 HStack(spacing: DS.Spacing.sm) {
                     Image(systemName: "exclamationmark.circle.fill")
-                    Text("Couldn’t answer")
+                    Text("Couldn’t guide this step")
                 }
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(DS.Colors.destructiveText)
+            } else {
+                HStack(spacing: 8) {
+                    Text("Think with Glint")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DS.Colors.textPrimary)
+
+                    Spacer(minLength: 8)
+
+                    Text("GUIDED")
+                        .font(.system(size: 8, weight: .bold))
+                        .tracking(0.7)
+                        .foregroundStyle(DS.Colors.accentText)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(DS.Colors.accent.opacity(0.13), in: Capsule())
+                }
+
+                if let title, !title.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "scope")
+                        Text(title)
+                    }
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(DS.Colors.textSecondary)
+                }
             }
 
             Text(message)
-                .font(.system(size: 13, weight: .regular))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(DS.Colors.textPrimary)
-                .lineSpacing(3)
+                .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if !isError {
+                Divider()
+                    .overlay(DS.Colors.borderSubtle.opacity(0.75))
+
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.turn.down.right")
+                    Text("Your turn — answer it, then press Fn–Option")
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(DS.Colors.textSecondary)
+            }
         }
-        .frame(width: 316, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .frame(width: 360, alignment: .leading)
+        .padding(.horizontal, 17)
+        .padding(.vertical, 15)
         .background(
             RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
                 .fill(DS.Colors.surface1.opacity(0.97))
@@ -907,7 +811,7 @@ private struct ResponseCard: View {
                     RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
                         .stroke(DS.Colors.borderSubtle.opacity(0.8), lineWidth: 1)
                 }
-                .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+                .shadow(color: .black.opacity(0.32), radius: 24, y: 10)
         )
         .accessibilityElement(children: .combine)
     }
@@ -994,7 +898,7 @@ private struct DictationHUD: View {
 }
 
 private extension Color {
-    static let cursorBlue = Color(red: 51 / 255, green: 128 / 255, blue: 1)
+    static let glintAccent = DS.Colors.overlayAccent
 }
 
 private struct CursorTriangle: Shape {
@@ -1020,11 +924,11 @@ private struct CursorWaveform: View {
             HStack(alignment: .center, spacing: 2) {
                 ForEach(profile.indices, id: \.self) { index in
                     RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(Color.cursorBlue)
+                        .fill(Color.glintAccent)
                         .frame(width: 2, height: barHeight(index, at: context.date))
                 }
             }
-            .shadow(color: Color.cursorBlue.opacity(0.6), radius: 6)
+            .shadow(color: Color.glintAccent.opacity(0.35), radius: 4)
             .animation(.linear(duration: 0.08), value: audioPowerLevel)
         }
     }
@@ -1044,15 +948,12 @@ private struct CursorSpinner: View {
         Circle()
             .trim(from: 0.15, to: 0.85)
             .stroke(
-                AngularGradient(
-                    colors: [Color.cursorBlue.opacity(0), Color.cursorBlue],
-                    center: .center
-                ),
+                Color.glintAccent,
                 style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
             )
             .frame(width: 14, height: 14)
             .rotationEffect(.degrees(isSpinning ? 360 : 0))
-            .shadow(color: Color.cursorBlue.opacity(0.6), radius: 6)
+            .shadow(color: Color.glintAccent.opacity(0.35), radius: 4)
             .onAppear {
                 withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) {
                     isSpinning = true

@@ -1,11 +1,11 @@
 # Glint Design
 
 **Status:** Implemented prototype  
-**Last updated:** 2026-10-25
+**Last updated:** 2026-10-26
 
 ## Purpose
 
-Glint helps a person ask a short question about the interface currently under their pointer without leaving the active application. It combines a native, cursor-adjacent interaction with a vision model and returns a conversational explanation beside the cursor. The person can mark the subject either by pointing the cursor at it or by drawing a circle around it with the pointer; the circled area is sent to the model as a high-resolution close-up so it is read in more detail than the rest of the page. When one visible location helps, Glint draws a path to the target and circles it with a loop sized to that element. Spoken output is an optional, explicit opt-in.
+Glint helps a person ask a short question about the interface currently under their pointer without leaving the active application. It combines a native, cursor-adjacent interaction with a vision model and returns a conversational explanation beside the cursor. The subject is the location under the pointer at the moment the chord is pressed. When one visible location helps, Glint draws a path to that target and labels it there, and where a mark explains it faster than words it strokes that mark onto the screen. On first launch a short walkthrough introduces the companion, explains the permission model, and remembers that setup locally. Spoken output is an optional, explicit opt-in.
 
 The design favors a small local process, explicit capture, and macOS platform APIs over broad automation.
 
@@ -55,15 +55,15 @@ The native target is a Swift 6.2 executable for macOS 14 and later.
 
 | Component | Responsibility |
 | --- | --- |
-| `ScreenSageApp.swift` | Application state, permission lifecycle, hotkey lifecycle, request orchestration, and menu UI |
+| `GlintApp.swift` | Application state, permission lifecycle, hotkey lifecycle, request orchestration, and menu UI |
 | `GlobalHotKey.swift` | Listen-only Fn–Option event tap with global/local monitor fallback |
 | `PromptPanelController.swift` | Cursor-adjacent typed and dictated prompt UI |
 | `SpeechTranscriber.swift` | Microphone capture and Speech framework transcription |
 | `ScreenCaptureService.swift` | Captures the selected display with ScreenCaptureKit |
 | `APIClient.swift` | Sends one question, JPEG, and normalized focus to the local `/api/ask` endpoint |
-| `OverlayController.swift` | Status, answer, and pointer-guidance overlays |
-| `Models.swift` | Guidance data and coordinate mapping |
-| `DesignSystem.swift` | Shared native visual constants and cursor behavior |
+| `OverlayController.swift` | Status, answer, pointer-guidance, and drawn-mark overlays |
+| `Models.swift` | Guidance data, drawn strokes, and coordinate mapping |
+| `DesignSystem.swift` | Shared native visual constants, the Glint mark, and cursor behavior |
 
 ### Interaction model
 
@@ -74,15 +74,21 @@ Fn–Option is treated as a chord with two paths:
 
 An Fn–Option interaction follows this sequence:
 
-1. Freeze the pointer location, mark it with a circular reticle, begin refreshing a local frame from that display, and let the overlay take pointer events on that display so drawing never reaches the app underneath.
-2. Let the person type or dictate a question while screen reading remains active and anchored to the selected display. Dragging the pointer draws a hand-drawn circle that fades away on its own shortly after the stroke ends (the way Clicky's temporary marker annotations lift off the screen), while its path data is kept through submission so the close-up still targets the circled area; the menu bar, Dock, and other displays keep receiving normal events.
+1. Freeze the pointer location without drawing a focus marker and begin refreshing a local frame from that display. The overlay stays click-through on every display, so the pointer keeps behaving normally in the app underneath while a question is open.
+2. Let the person type or dictate a question while screen reading remains active and anchored to the selected display.
 3. Stop screen reading on submission or cancellation.
-4. Send the question, the newest compressed JPEG frame, the normalized selected point (the centre of the drawn circle when one exists), and an optional high-resolution close-up of the circled region to the local server.
-5. Decode the explanation and optional normalized target point.
-6. Show the complete answer beside the cursor, separately drawing to the model-selected target and circling it when one is returned.
+4. Send the question, the newest compressed JPEG frame, and the normalized selected point to the local server.
+5. Decode the explanation, the optional normalized target point, and any pen strokes the model drew to explain itself.
+6. Show the complete answer beside the cursor, drawing a path to the model-selected target and labelling it when one is returned, then stroking on each drawn mark once the companion lands there.
 7. Speak the answer only when the person has explicitly enabled **Speak responses**.
 
 The app reads the selected display only while an Fn–Option interaction is active, refreshing the local frame until the question is submitted or canceled. Moving the pointer does not change that selection. Only the newest frame is sent with the question and focus point.
+
+### First-run walkthrough
+
+The panel is a small state machine driven by three inputs — `hasCompletedOnboarding`, `hasSubmittedEmail`, and the four permission grants — resolved by one pure function, `onboardingStep`. The introduction opens under Glint's mark: a thin periwinkle globe, a faint graticule, and one solid ink glyph, drawn flat and two-tone. It is the panel's only decorative element; everything below it stays text and controls. It shows the introduction and privacy explanation first, then the permission rows, then an email check-in, then **Start**. The email and the completion flag are written to `UserDefaults`; the app has no account and uploads neither.
+
+The panel keeps first run to one decision: the mark, three short lines, the permission rows, and a single button, with the settings rows held back until onboarding is done. **Start** closes the panel and runs the welcome on the overlay: a greeting typed onto the cursor a character at a time, a live demo where the native app asks the server for one concrete thing on screen (a request tagged `mode: "onboarding"`, which selects a dedicated pointing prompt), then an invitation streamed a character at a time onto the cursor. Reaching for the shortcut cancels the walkthrough immediately. The demo is best-effort: when the model is unavailable or returns no point, onboarding continues without it. **Watch onboarding again** in the footer replays the same sequence without touching the completion flag.
 
 ### State and failure behavior
 
@@ -93,7 +99,7 @@ idle → composing or listening → processing → answering → idle
                                   └────────── error ──────────┘
 ```
 
-Each boundary can fail independently. Permission failures stay actionable in the menu. Capture and network failures return the app to idle and show a user-readable message. Pointer guidance animates Glint’s overlay toward the target without moving the system pointer.
+Each boundary can fail independently. Permission failures stay actionable in the menu. Capture and network failures return the app to idle and show a user-readable message. Pointer guidance animates Glint’s overlay toward the target without moving the system pointer, and a mark the model drew is rendered only inside that same click-through overlay.
 
 ## Server
 
@@ -116,7 +122,7 @@ The server loads `.env` at startup.
 - `AI_PROVIDER=anthropic` uses the official Anthropic SDK and `ANTHROPIC_API_KEY` or an authenticated `ant` profile.
 - If `AI_PROVIDER` is omitted, the server selects Anthropic when a key is present and Ollama otherwise.
 
-The provider produces a conversational answer: one or two direct sentences by default, with a thorough explanation when the person explicitly asks for depth. It references visible details when relevant, avoids markdown and dead-end follow-up questions, and stays useful when spoken aloud. Provider-specific output is normalized into the same native response shape. The Ollama path disables reasoning mode, caps generation, keeps the model resident, and warms it at server startup to reduce first-request latency.
+The provider produces a conversational answer. When the person is trying to do something it comes back as numbered steps — one action per line, in the order they would actually perform it — and otherwise as one or two direct sentences, with a thorough explanation when depth is asked for. Numbered steps are the only structure allowed: no markdown, headings, bullets, or emojis. It references visible details when relevant, avoids dead-end follow-up questions, and stays readable both on screen and spoken aloud. Provider-specific output is normalized into the same native response shape. The Ollama path disables reasoning mode, caps generation, keeps the model resident, and warms it at server startup to reduce first-request latency.
 
 ### Readiness and timeouts
 
@@ -132,19 +138,19 @@ The native request is JSON:
 {
   "question": "Where do I change this setting?",
   "image": "data:image/jpeg;base64,...",
-  "detail": "data:image/jpeg;base64,...",
   "focus": {
     "x": 0.42,
     "y": 0.68
-  }
+  },
+  "mode": "onboarding"
 }
 ```
 
-Focus uses normalized image coordinates with `(0, 0)` at the top-left and `(1, 1)` at the bottom-right. It identifies the location selected by the person; it is distinct from the optional point a provider can return for response guidance. When the person drew a circle, focus is its centre.
+Focus uses normalized image coordinates with `(0, 0)` at the top-left and `(1, 1)` at the bottom-right. It identifies the location selected by the person; it is distinct from the optional point a provider can return for response guidance. Drawn strokes use the same normalized coordinates, one ordered list of points per stroke.
 
-`detail` is optional and present only when a circle was drawn. It is a JPEG of just that region, captured at the display's native pixel resolution rather than the downscaled full frame, so the model genuinely sees more detail inside the circle than elsewhere on the page.
+`mode` is optional and set only by the first-run walkthrough. It selects a dedicated pointing prompt instead of the answering prompt, so the demo returns one concrete thing to point at.
 
-The successful response contains a required human-readable answer and an optional normalized point. Providers return a point only when one visible location genuinely helps; the native app maps it into display coordinates and draws the guidance overlay. A point may carry an optional radius, expressed as a fraction of the frame's shorter side, that tells the app how tightly the drawn circle should wrap the element; without one the app falls back to a fixed-size ring.
+The successful response contains a required human-readable answer, an optional normalized point, and a list of pen strokes that is empty when nothing is drawn. Providers return a point only when one visible location genuinely helps; the native app maps it into display coordinates and draws the guidance overlay there. There is no radius or bounding box for that point, because the flight and the label mark it rather than a ring. A mark the model wants shown as a shape it traces itself: one to three strokes, two to twenty-four points each, which the app strokes onto the overlay as the companion explains what it drew.
 
 The server rejects malformed input and normalizes provider output before the native app consumes it.
 
@@ -175,8 +181,9 @@ macOS associates privacy grants with the app's signature. An ad-hoc signature ha
 
 - The native app sends credentials nowhere and stores no provider key.
 - `.env` is ignored by Git and is read only by the local server.
-- Screen frames are captured only during an active Fn–Option interaction; only the newest frame plus the optional circled close-up are sent with the submitted question.
-- While an interaction is open the overlay receives pointer events on the selected display so a drawn circle never reaches the app underneath; the menu bar, Dock, and other displays keep receiving them, and the overlay never becomes key.
+- Screen frames are captured only during an active Fn–Option interaction; only the newest frame is sent with the submitted question.
+- The overlay is click-through on every display and never becomes key, so a question never intercepts clicks or keystrokes meant for the app underneath.
+- Onboarding state and the first-run email are written to `UserDefaults` on this Mac and are never uploaded.
 - With Ollama, model inference stays on the configured Ollama host; the default host is loopback.
 - With Anthropic, the question and screenshot leave the machine and are processed by Anthropic.
 - Dictation uses Apple's Speech framework and follows the operating system's speech-service behavior.
@@ -188,7 +195,7 @@ macOS associates privacy grants with the app's signature. An ad-hoc signature ha
 The repository keeps tests at the deterministic boundaries:
 
 - Node tests cover shared geometry, message trimming, and state normalization.
-- Swift tests cover capture-to-display coordinate mapping, drawn-circle region and close-up crop geometry, chord transitions, clamping, overlay placement, and pointer-path timing.
+- Swift tests cover capture-to-display coordinate mapping, drawn-stroke mapping and anchors, the first-run panel chain, chord transitions, clamping, overlay placement, and pointer-path timing.
 - TypeScript compilation checks the server and provider contracts.
 - `npm run mac:build` verifies release compilation, app-bundle assembly, and signing.
 
@@ -209,6 +216,6 @@ Changes should preserve these boundaries unless the design is intentionally revi
 1. **Native code owns platform behavior.** Shortcut handling, permissions, capture, geometry, overlays, and speech stay in Swift.
 2. **The server owns providers.** Model credentials, SDKs, prompts, readiness, and provider normalization stay in TypeScript.
 3. **Screen reading is session-scoped.** Capture may refresh during an active Fn–Option interaction, but only one frame leaves the app with the submitted question.
-4. **Guidance stays non-invasive.** Drawing uses click-through overlays and never moves the system pointer or controls another application.
+4. **Guidance stays non-invasive.** The overlay is click-through, and it never moves the system pointer or controls another application.
 5. **Permissions follow actual APIs.** Do not request Accessibility as a substitute for Input Monitoring.
 6. **Stable signing is part of local correctness.** Permission behavior tested only with changing ad-hoc signatures is not reliable.

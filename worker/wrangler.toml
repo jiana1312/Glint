@@ -1,11 +1,19 @@
-[worker]
-name = "clicky-proxy"
-account_id = ""
+name = "glint-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
 
-[env.production]
-vars = {
-  ANTHROPIC_API_KEY = ""
-  ASSEMBLYAI_API_KEY = ""
-  ELEVENLABS_API_KEY = ""
-  ELEVENLABS_VOICE_ID = "pNInz6obldV8uSQMn2lD"
-}
+[vars]
+ROUTINE_MODEL = "claude-haiku-4-5"
+ADVANCED_MODEL = "claude-sonnet-4-5"
+DAILY_TOKEN_BUDGET = "10000000"
+KILL_SWITCH = "off"
+PRO_DEVICE_HASHES = ""
+ALERT_WEBHOOK = ""
+
+[[durable_objects.bindings]]
+name = "USAGE_GATE"
+class_name = "UsageGate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageGate"]

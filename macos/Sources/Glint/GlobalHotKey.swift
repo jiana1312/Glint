@@ -15,6 +15,39 @@ func functionOptionTransition(wasPressed: Bool, flags: CGEventFlags) -> Modifier
     return .none
 }
 
+struct FunctionOptionDoubleTapDetector {
+    private(set) var optionWasDown = false
+    private var firstTapAt: TimeInterval?
+    let maximumInterval: TimeInterval
+
+    init(maximumInterval: TimeInterval = 0.42) {
+        self.maximumInterval = maximumInterval
+    }
+
+    mutating func update(flags: CGEventFlags, timestamp: TimeInterval) -> Bool {
+        let relevant = flags.intersection([.maskSecondaryFn, .maskAlternate, .maskControl, .maskCommand, .maskShift])
+        let functionHeld = relevant.contains(.maskSecondaryFn)
+        let optionDown = relevant.contains(.maskAlternate)
+        let hasOtherModifiers = relevant.contains(.maskControl) || relevant.contains(.maskCommand) || relevant.contains(.maskShift)
+
+        defer { optionWasDown = optionDown }
+
+        guard functionHeld, !hasOtherModifiers else {
+            firstTapAt = nil
+            return false
+        }
+        guard optionDown, !optionWasDown else { return false }
+
+        if let firstTapAt, timestamp - firstTapAt <= maximumInterval {
+            self.firstTapAt = nil
+            return true
+        }
+
+        firstTapAt = timestamp
+        return false
+    }
+}
+
 @MainActor
 final class GlobalHotKey {
     private static let logger = Logger(subsystem: "com.screensage.companion", category: "hotkey")
@@ -23,15 +56,23 @@ final class GlobalHotKey {
     private var runLoopSource: CFRunLoopSource?
     private var globalMonitor: Any?
     private var localMonitor: Any?
+    private var notesGesture = FunctionOptionDoubleTapDetector()
+    private var suppressChordUntilOptionRelease = false
     private(set) var isPressed = false
     var isRegistered: Bool { eventTap != nil || globalMonitor != nil }
 
     private let onPressed: () -> Void
     private let onReleased: () -> Void
+    private let onNotesRequested: () -> Void
 
-    init(onPressed: @escaping () -> Void, onReleased: @escaping () -> Void) {
+    init(
+        onPressed: @escaping () -> Void,
+        onReleased: @escaping () -> Void,
+        onNotesRequested: @escaping () -> Void
+    ) {
         self.onPressed = onPressed
         self.onReleased = onReleased
+        self.onNotesRequested = onNotesRequested
     }
 
     @discardableResult
@@ -134,6 +175,20 @@ final class GlobalHotKey {
     }
 
     private func handle(flags: CGEventFlags) {
+        if notesGesture.update(flags: flags, timestamp: Date.timeIntervalSinceReferenceDate) {
+            Self.logger.notice("notes gesture detected")
+            suppressChordUntilOptionRelease = true
+            onNotesRequested()
+            return
+        }
+
+        if suppressChordUntilOptionRelease {
+            if !flags.contains(.maskAlternate) {
+                suppressChordUntilOptionRelease = false
+            }
+            return
+        }
+
         switch functionOptionTransition(wasPressed: isPressed, flags: flags) {
         case .pressed:
             Self.logger.notice("chord pressed")

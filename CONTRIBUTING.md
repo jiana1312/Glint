@@ -24,7 +24,7 @@ Glint spans native macOS code, a local TypeScript server, and a browser prototyp
    ```bash
    npm run dev
    npm run mac:build
-   open build/ScreenSage.app
+   open build/Glint.app
    ```
 
 See [README.md](README.md) for provider setup and [DESIGN.md](DESIGN.md) for system boundaries.
@@ -97,7 +97,8 @@ For native interaction changes, verify the relevant items:
 - The circular reticle marks the exact point selected when Fn–Option is pressed.
 - Moving the pointer to another display does not move capture away from the selected display.
 - Provider-generated target guidance appears only when `point` is returned.
-- A no-point response still shows the complete conversational answer beside the cursor.
+- A drawn mark appears only when the provider returns `strokes`: the companion travels to the start of the first stroke, strokes each one on in turn, and only then names it.
+- A response with neither a point nor a stroke still shows the complete conversational answer beside the cursor.
 - **Speak responses** is off by default; enabling it persists and permits speech, while disabling it stops current and future speech.
 - The complete teaching answer remains visible when spoken responses are disabled.
 - The app returns to idle after cancellation, timeout, provider failure, or permission denial.

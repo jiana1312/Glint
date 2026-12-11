@@ -1,6 +1,6 @@
 {
-  "name": "ScreenSage",
-  "short_name": "ScreenSage",
+  "name": "Glint",
+  "short_name": "Glint",
   "description": "Ask questions about the screen you choose to share.",
   "start_url": "/app",
   "display": "standalone",
