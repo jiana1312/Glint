@@ -44,6 +44,11 @@ func decodeGuidance(from modelOutput: String) throws -> Guidance {
     if !cleaned.isEmpty, !cleaned.hasPrefix("{") {
         return Guidance(answer: String(cleaned.prefix(4_000)), point: nil, strokes: [])
     }
+    // Truncated or malformed JSON (e.g. maxTokens hit mid-strokes): keep the answer text it streamed.
+    if let answer = partialGuidanceAnswer(from: cleaned),
+       !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return Guidance(answer: String(answer.prefix(4_000)), point: nil, strokes: [])
+    }
     throw LocalVisionModel.Error.invalidResponse
 }
 

@@ -16,7 +16,8 @@ xcodebuild build \
     -destination 'platform=macOS,arch=arm64' \
     -derivedDataPath "$DERIVED_DATA" \
     -skipMacroValidation \
-    -skipPackagePluginValidation
+    -skipPackagePluginValidation \
+    -IDEPackageEnablePrebuilts=NO
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$DERIVED_DATA/Build/Products/Release/Glint" "$APP/Contents/MacOS/Glint"

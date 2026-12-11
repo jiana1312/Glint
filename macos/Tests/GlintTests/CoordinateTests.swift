@@ -135,6 +135,12 @@ import Testing
     #expect(guidance.strokes.isEmpty)
 }
 
+@Test func salvagesTheAnswerFromTruncatedJson() throws {
+    let guidance = try decodeGuidance(from: #"{"answer":"what does the exponent do?","strokes":[{"points":[{"x":0.1,"y":"#)
+
+    #expect(guidance.answer == "what does the exponent do?")
+}
+
 @Test func acceptsPlainTextWhenTheLocalModelSkipsJson() throws {
     let guidance = try decodeGuidance(from: "look at the highlighted term, then tell me what changes.")
 
